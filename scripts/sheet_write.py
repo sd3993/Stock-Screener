@@ -3,7 +3,7 @@ google_sheets.py (RAW values), reads every written cell back and compares it. La
   python -I scripts/sheet_write.py listing SYM... [--hold SYM...] [--watch SYM...] [--dry-run]   (S12, workflow/s12_listing.md)
   python -I scripts/sheet_write.py allocation [--dry-run]                         (S14, workflow/s13_allocation.md)
 listing inputs: each company's agreed analysis (thesis.py's agreed(): the highest recheck<N>.json in its newest
-  runs/companies/<SYM>/<FYyyQn>/ folder), its scr/overview.json (stored price, name, NSE/BSE code; run scr_company.py
+  runs/companies/<SYM>/<FYaabbQn>/ folder), its scr/overview.json (stored price, name, NSE/BSE code; run scr_company.py
   --only overview first), the run quarter, runs/verdict_history.csv. --hold SYM: an S9 "hold": only a verdict-history
   row ("markers held, results <run quarter>"), copied from the company's last row.
 listing writes, per company: its Data row (found by ticker in A2:A300, else the first empty row; none: "NO FREE ROW",
@@ -21,7 +21,7 @@ listing writes, per company: its Data row (found by ticker in A2:A300, else the 
   row but a blank what_changed is refused: written nowhere (no Data, flags, pending or history row), printed as
   "NO WHAT-CHANGED LINE: <sym>"; the others are still handled and the script exits 5 (5 wins over 3).
 --watch SYM: a company on watch with no analysis yet (a gate WATCH's price or growth watch, or an upcoming theme's watch):
-  runs/companies/<SYM>/<FYyyQn>/watch.json from the newest quarter folder holding one (written by gate_merge.py or
+  runs/companies/<SYM>/<FYaabbQn>/watch.json from the newest quarter folder holding one (written by gate_merge.py or
   sectors.py themes). An agreed analysis (recheck<N>.json) in that folder or a later one wins: the watch is skipped,
   printed. No watch.json: exit 1, nothing written. Its Data row (found or placed as above): A:D the identity, E sector,
   F results_used, G analysed_on, H the stored price, K "Watch", Q waiting_for plus " (by <due>)" when due is set, R
@@ -154,13 +154,13 @@ def watch_row(w, ov, run_q, path):
 
 
 def load_watch(sym):
-    """(watch, path, '') from the company's newest runs/companies/<SYM>/<FYyyQn>/ folder holding a watch.json, or
+    """(watch, path, '') from the company's newest runs/companies/<SYM>/<FYaabbQn>/ folder holding a watch.json, or
     (None, None, why); why starts with 'analysis' when an agreed analysis (recheck<N>.json) in that folder or a later
     one wins."""
     dirs = analysis_dirs(sym)
     wd = [d for d in dirs if os.path.exists(os.path.join(d, 'watch.json'))]
     if not wd:
-        return None, None, f'no watch.json in {company_runs_dir(sym)}/<FYyyQn>/'
+        return None, None, f'no watch.json in {company_runs_dir(sym)}/<FYaabbQn>/'
     later = dirs[dirs.index(wd[-1]):]
     ag = [d for d in later if any(re.match(r'recheck\d+\.json$', os.path.basename(f)) for f in glob.glob(os.path.join(d, 'recheck*.json')))]
     if ag:

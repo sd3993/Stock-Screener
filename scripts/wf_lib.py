@@ -1,14 +1,15 @@
 # Shared helpers for the workflow scripts (run.py, screens.py, sectors.py, thesis.py, sheet_write.py); not run by itself.
 # Atomic writes (temp file, then rename), the screener cache (data/companies/<SYM>/scr/<name>.json), industry labels,
-# quarter names (FYyyQn: Indian fiscal year, Q1 = Apr-Jun ... Q4 = Jan-Mar, FY27 ends Mar 2027), and the sheet through
+# quarter names (FYaabbQn: the Indian fiscal year from April 20aa to March 20bb, Q1 = Apr-Jun ... Q4 = Jan-Mar;
+# FY2627Q2 = Jul-Sep 2026; built and parsed only here), and the sheet through
 # google_sheets.py (imported only when the sheet is used, so the rest stays standard library only).
 import calendar, csv, datetime as dt, io, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import COMPANIES_DIR, run_dir  # noqa: E402,F401
 
-RUN_RE = re.compile(r'^FY(\d{2})Q([1-4])(_full)?$')
-QRE = re.compile(r'^FY(\d{2})Q([1-4])$')
+RUN_RE = re.compile(r'^FY(\d{2})(\d{2})Q([1-4])(_full)?$')
+QRE = re.compile(r'^FY(\d{2})(\d{2})Q([1-4])$')
 MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 MON_NUM = {m: i for i, m in enumerate(calendar.month_abbr) if m}  # 'Jan' -> 1
 
@@ -72,34 +73,50 @@ def parse_period(lbl):
 
 
 # ---------- quarters ----------
-def fyq_end(fyq):
-    """'FY27Q2' -> date(2026, 9, 30)."""
+def fyq_name(fy, q):
+    """(2027, 2) -> 'FY2627Q2'; fy is the year the fiscal year ends (in March)."""
+    return f'FY{(fy - 1) % 100:02d}{fy % 100:02d}Q{q}'
+
+
+def fyq_parse(fyq):
+    """'FY2627Q2' -> (2027, 2): the year the fiscal year ends and the quarter. bb 90-99 is 19bb, else 20bb."""
     m = QRE.match(fyq or '')
-    if not m:
-        raise ValueError(f'not a quarter name: {fyq!r} (FYyyQn, n = 1-4)')
-    fy, q = 2000 + int(m.group(1)), int(m.group(2))
+    if not m or (int(m.group(1)) + 1) % 100 != int(m.group(2)):
+        raise ValueError(f'not a quarter name: {fyq!r} (FYaabbQn: the fiscal year from April 20aa to March 20bb, '
+                         f'bb = aa + 1, n = 1-4)')
+    bb = int(m.group(2))
+    return (1900 + bb if bb >= 90 else 2000 + bb), int(m.group(3))
+
+
+def fyq_end(fyq):
+    """'FY2627Q2' -> date(2026, 9, 30)."""
+    fy, q = fyq_parse(fyq)
     y, mo = (fy - 1, 3 * q + 3) if q < 4 else (fy, 3)
     return month_end(y, mo)
 
 
 def fyq_of(d):
-    """date (any day of a quarter) -> 'FYyyQn'."""
+    """date (any day of a quarter) -> 'FYaabbQn'."""
     q = {4: 1, 5: 1, 6: 1, 7: 2, 8: 2, 9: 2, 10: 3, 11: 3, 12: 3, 1: 4, 2: 4, 3: 4}[d.month]
     fy = d.year + 1 if d.month >= 4 else d.year
-    return f'FY{fy % 100:02d}Q{q}'
+    return fyq_name(fy, q)
 
 
 def fyq_of_label(label):
-    """screener period label 'Sep 2026' (or '30-SEP-2026') -> 'FY27Q2'."""
+    """screener period label 'Sep 2026' (or '30-SEP-2026') -> 'FY2627Q2'."""
     return fyq_of(parse_period(label)[0])
 
 
 def fyq_index(fyq):
     """A running quarter number, so differences count quarters."""
-    m = QRE.match(fyq or '')
-    if not m:
-        raise ValueError(f'not a quarter name: {fyq!r}')
-    return int(m.group(1)) * 4 + int(m.group(2))
+    fy, q = fyq_parse(fyq)
+    return fy * 4 + q
+
+
+def fyq_from_index(i):
+    """The quarter name of a running quarter number (fyq_index's inverse)."""
+    fy, q0 = divmod(i - 1, 4)
+    return fyq_name(fy, q0 + 1)
 
 
 # ---------- files ----------

@@ -3,7 +3,7 @@ import glob, os
 # else RUN below, else the newest runs/FY* folder (run-folder layout: workflow/WORKFLOW.md). Run every script from the project root.
 # Every run-folder, shared-run-file and company-output path the scripts use comes from the functions below, so a layout
 # change is one edit here (/COMMON_AI.md: data/ = reusable facts; runs/ = predictive or judgement outputs).
-RUN = 'FY27Q2'  # e.g. 'FY27Q2' or 'FY27Q2_full'; set at run start (S1)
+RUN = 'FY2627Q2'  # e.g. 'FY2627Q2' or 'FY2627Q2_full'; set at run start (S1)
 RUNS_DIR = 'runs'
 
 
@@ -13,12 +13,12 @@ def run_dir():
         return os.path.join(RUNS_DIR, r)
     runs = sorted(d for d in glob.glob(os.path.join(RUNS_DIR, 'FY*')) if os.path.isdir(d))
     if not runs:
-        raise SystemExit('no run folder: create runs/<FYyyQn>/ and set RUN in scripts/config.py')
+        raise SystemExit('no run folder: create runs/<FYaabbQn>/ and set RUN in scripts/config.py')
     return runs[-1]
 
 
 def run_path(name):
-    """A run folder by name (FY27Q2, FY27Q2_full)."""
+    """A run folder by name (FY2627Q2, FY2627Q2_full)."""
     return os.path.join(RUNS_DIR, name)
 
 
@@ -47,16 +47,23 @@ def marker_history_path(sym):
 
 
 def analysis_dir(sym, results_quarter):
-    """A company's deep analysis and its rechecks (S11): one folder per results quarter the analysis used (FYyyQn)."""
+    """A company's deep analysis and its rechecks (S11): one folder per results quarter the analysis used (FYaabbQn)."""
     return os.path.join(company_runs_dir(sym), results_quarter)
 
 
 def analysis_dirs(sym):
     """A company's analysis folders, oldest first; the last holds the latest analysis."""
-    import re
+    from wf_lib import fyq_index  # quarter names are defined in wf_lib (imported here, as wf_lib imports config)
+
+    def index(x):
+        try:
+            return fyq_index(x)
+        except ValueError:
+            return None
     d = company_runs_dir(sym)
-    return sorted(os.path.join(d, x) for x in (os.listdir(d) if os.path.isdir(d) else ())
-                  if re.match(r'^FY\d{2}Q[1-4]$', x) and os.path.isdir(os.path.join(d, x)))
+    names = [x for x in (os.listdir(d) if os.path.isdir(d) else ())
+             if index(x) is not None and os.path.isdir(os.path.join(d, x))]
+    return [os.path.join(d, x) for x in sorted(names, key=index)]
 
 
 # One folder per company: documents in quarter subfolders, screener answers in scr/, index/facts at the top.

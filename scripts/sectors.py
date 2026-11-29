@@ -353,8 +353,7 @@ def quarter_ends(today, n):
 
 
 def prev_q(q):
-    i = W.fyq_index(q) - 1
-    return f'FY{(i - 1) // 4:02d}Q{(i - 1) % 4 + 1}'
+    return W.fyq_from_index(W.fyq_index(q) - 1)
 
 
 def now_values(syms, u, use_overview):

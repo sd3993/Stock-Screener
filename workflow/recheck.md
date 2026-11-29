@@ -23,7 +23,7 @@ Write the corrected work as your output file, in the same format as the work fil
 - `unresolved`: conflicts needing a deepest-tier judgement {item, side_a, side_b, sources};
 - `verdict_changed`: true if any decision, status, visible-until date, stage, marker, non-negotiable status, rank, proposed note or action changed;
 - `learnings`: each gap the instructions, the fetch list or the rules should prevent next time {where: step file / checklist / `/workflow/fetch_learnings.md` / `/principles/investing_rules.md` sector note, what, evidence}. Don't edit those files yourself.
-Downloads go into `data/companies/<SYM>/<FYyyQn>/` and are recorded in that company's `index.json` as `/principles/data_rules.md` describes.
+Downloads go into `data/companies/<SYM>/<FYaabbQn>/` and are recorded in that company's `index.json` as `/principles/data_rules.md` describes.
 
 Reply with: items checked, changes made (one line each), contrary searches (confirmed / contradicted / unresolved counts), verdict changed yes/no, learnings (one line each).
 

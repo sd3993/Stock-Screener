@@ -1,7 +1,7 @@
 """S8 downloads from the company's saved screener answers (run scr_company.py first): results filings (last 8),
 investor presentations and call transcripts (last 6 quarters), governance and business filings (3 years) from the
 NSE announcements; annual reports (last 3) and exchange-hosted transcripts from the document list. PDFs with text,
-into data/companies/<SYM>/<FYyyQn>/, recorded in index.json; nothing indexed is downloaded again. An index entry whose
+into data/companies/<SYM>/<FYaabbQn>/, recorded in index.json; nothing indexed is downloaded again. An index entry whose
 file is not on disk is dropped and the file fetched again; a failed download is listed once under missing; an annual
 report without a numeric year (screener's "Unknown") is skipped. NSE archive links (.com and .in) go to archives.nseindia.com.
   python scripts/scr_docs.py SYM
@@ -12,12 +12,11 @@ if __name__ == '__main__' and {'-h', '--help'} & set(sys.argv[1:]):
     sys.exit(0)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import COMPANIES_DIR as FILINGS_DIR
+from wf_lib import fyq_name, fyq_of
 
 def fy_quarter(d):
-    """Quarter label of the quarter that contains date d, e.g. 2026-08-10 -> FY27Q2."""
-    q = {4: 1, 5: 1, 6: 1, 7: 2, 8: 2, 9: 2, 10: 3, 11: 3, 12: 3, 1: 4, 2: 4, 3: 4}[d.month]
-    fy = d.year + 1 if d.month >= 4 else d.year
-    return f'FY{fy % 100:02d}Q{q}'
+    """Quarter label of the quarter that contains date d, e.g. 2026-08-10 -> FY2627Q2."""
+    return fyq_of(d)
 
 def reported_quarter(d):
     """Quarter a results filing, transcript or presentation filed on date d reports: the one ended before d."""
@@ -150,7 +149,7 @@ for r in docs.get('annual_reports', [])[:3]:
     if not url or not str(y or '').isdigit() or not url.lower().endswith('.pdf'):  # screener gives "Unknown" for some years
         skipped.append(f"annual report {y}: {url or 'no link'}")
         continue
-    q = f'FY{int(y) % 100:02d}Q4'
+    q = fyq_name(int(y), 4)
     ident = url_id(url)
     n += bool(get(sym, idx, url, q, f'annual_report_FY{y}_{ident}.pdf', 'annual_report', f'FY{y}',
                   dt.date(int(y), 3, 31), 'bse' if 'bseindia' in url else 'web', ident, text=True))
