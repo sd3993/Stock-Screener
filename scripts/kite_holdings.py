@@ -1,4 +1,7 @@
-"""Pulls holdings through the official Kite CLI (read-only: sources/kite.md) and writes the same data to two copies:
+"""The holdings. The sheet's Holdings tab is always the latest; Kite is fetched only when the user asks (sources/kite.md).
+--from-sheet PATH writes the sheet's holdings (rows with Qty > 0, exchange from the Google code) to PATH in holdings.csv's
+  format, reading nothing from Kite; the sheet unreadable: prints "SHEET NOT READ", writes nothing, exits 2.
+Without it: pulls holdings through the official Kite CLI (read-only: sources/kite.md) and writes the same data to two copies:
   - data/kite/: holdings_<YYYY-MM-DD_HHMM>.json (the CLI's answer as is) and holdings.csv (the latest, one row per stock);
   - the sheet's Holdings tab (sheetId 104) through google_sheets.py (the Google API Python client): only the data columns (layout: sources/kite.md).
     Status (F) and the Notes cells (M2 down) are S13's decisions and are never written; only the header M1 gets the fetch time.
@@ -8,9 +11,8 @@ Kite unavailable: changes nothing except the sheet's Kite-stale column (Q = TRUE
 The sheet unreachable (login, API) or a sheet write fails: the local copy is still saved; prints a line starting "SHEET NOT UPDATED", exits 0.
 Also printed: "sold: ...", "new holding ...", "NO FREE ROW ..." (rows 2-100 full).
 Usage (from the project root):
-  python scripts/kite_holdings.py                 fetch from Kite, write local and sheet
-  python scripts/kite_holdings.py --latest PATH   no Kite: print both fetch times and write the newer of local holdings.csv /
-                                                  sheet (rows with Qty > 0, exchange from the Google code) to PATH, in holdings.csv's format
+  python scripts/kite_holdings.py --from-sheet PATH   the sheet's holdings to PATH (S1, S13)
+  python scripts/kite_holdings.py                     fetch from Kite, write local and sheet (only when the user asks)
 Overrides (tests): env KITE_EXE, SHEETS_STUB (google_sheets.py's stand-in for Google); KITE_CONFIG=<missing file>
   simulates a lapsed Kite login.
 Sheet login, errors and Google's quota retries: google_sheets.py.
@@ -92,35 +94,29 @@ def compare(local_stamp, sheet_stamp, sheet_err):
     return s + f'newer: {newer}', newer
 
 
-# ---------- --latest: the newer copy, without Kite ----------
-def latest(path):
-    lrows, lstamp = last_local()
+# ---------- --from-sheet: the sheet's holdings, without Kite ----------
+def from_sheet(path):
     try:
         srows, sstamp = read_tab()
-        err = None
     except SheetError as e:
-        srows, sstamp, err = {}, '', str(e)
-    msg, newer = compare(lstamp, sstamp, err)
-    print(msg)
-    if newer == 'local':
-        out = lrows
-    else:
-        out = []
-        for r in srows.values():
-            if not r['Z'] or r['C'] in ('', 0):
-                continue  # empty or sold row
-            code = str(r['N'])
-            out.append({'sym': r['Z'], 'exchange': 'BSE' if code.startswith('BOM:') else 'NSE', 'isin': r['V'],
-                        'name': r['B'], 'qty': r['C'], 'avg_cost': r['D'], 'last_price': r['P'],
-                        'google_code': code, 'screener_url': r['O'], 'fetched_at': sstamp})
+        print(f'SHEET NOT READ ({e}); nothing written')
+        return 2
+    out = []
+    for r in srows.values():
+        if not r['Z'] or r['C'] in ('', 0):
+            continue  # empty or sold row
+        code = str(r['N'])
+        out.append({'sym': r['Z'], 'exchange': 'BSE' if code.startswith('BOM:') else 'NSE', 'isin': r['V'],
+                    'name': r['B'], 'qty': r['C'], 'avg_cost': r['D'], 'last_price': r['P'],
+                    'google_code': code, 'screener_url': r['O'], 'fetched_at': sstamp})
     if not out:
-        print('no holdings in the newer copy; nothing written')
+        print('no holdings on the sheet; nothing written')
         return 1
     with open(path, 'w', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction='ignore')
         w.writeheader()
         w.writerows(out)
-    print(f'{len(out)} holdings from the {newer} copy written to {path}')
+    print(f'{len(out)} holdings from the sheet (Kite fetched {sstamp or "never"}) written to {path}')
     return 0
 
 
@@ -229,10 +225,10 @@ def sync_sheet(rows, stamp):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--latest', metavar='PATH', help='no Kite: write the newer of local holdings.csv / sheet to PATH')
+    ap.add_argument('--from-sheet', metavar='PATH', help="no Kite: write the sheet's holdings to PATH")
     a = ap.parse_args()
-    if a.latest:
-        return latest(a.latest)
+    if a.from_sheet:
+        return from_sheet(a.from_sheet)
 
     data, err = kite('portfolio', 'holdings')
     if err or not isinstance(data, list):

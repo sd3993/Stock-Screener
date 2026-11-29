@@ -27,7 +27,7 @@ S1 setup+holdings ─> S4 stage ─> S5 (marker review) ────────
 
 | Step | Inputs | Outputs | Done when |
 |---|---|---|---|
-| S1 | Kite, or the last saved holdings | run folder, `progress.md` (mode), `status.csv`, `holdings.csv`, sheet's pending tab | holdings saved (or last ones kept, user told) |
+| S1 | the sheet's Holdings tab | run folder, `progress.md` (mode), `status.csv`, `holdings.csv`, sheet's pending tab | holdings saved |
 | S2 | `/workflow/screens.json`, screener screens | `screens/`, `universe.csv` | the script ends with exit 0: every screen and band page saved, totals match |
 | S3 | `universe.csv`, `holdings.csv` | `triage.csv`, `gate_batches.json` | every universe company and holding has a triage row |
 | S4 | `universe.csv`, `triage.csv`, `holdings.csv`, `scr/overview.json`, `scr/history.json`, `scr/shareholding.json`, `scr/announcements.json` | `sector_clusters.csv`, `sector_stage.csv` | every queued company and holding has an industry label or a recorded gap; every industry with 5+ companies has its stage numbers |
@@ -43,7 +43,7 @@ S1 setup+holdings ─> S4 stage ─> S5 (marker review) ────────
 | S11R1.n | `<SYM>/<FYaabbQn>/main.json` | `<SYM>/<FYaabbQn>/recheck1.json`, `.md` | per `/principles/recheck_rules.md` |
 | S11R2.n | `<SYM>/<FYaabbQn>/recheck1.json` | `<SYM>/<FYaabbQn>/recheck2.json`, `.md` | per `/principles/recheck_rules.md` |
 | S12.0 | agreed analyses (the highest `recheck<N>.json`); recheck: S9 holds | Data, Data Flags, pending tabs; `runs/verdict_history.csv`; `runs/companies/<SYM>/thesis.json` | every agreed analysis (and every marker-check hold) since the last listing is recorded and read back |
-| S13 | Kite holdings, `company_list.csv`, List, Watchlist and Data tabs, `runs/companies/<SYM>/thesis.json`, rules | `holdings.csv`, `allocation/main.json` | decisions written with reasons |
+| S13 | the sheet's Holdings tab, `company_list.csv`, List, Watchlist and Data tabs, `runs/companies/<SYM>/thesis.json`, rules | `holdings.csv`, `allocation/main.json` | decisions written with reasons |
 | S13R | `allocation/main.json`, then `recheck1.json`; `holdings.csv` | `allocation/recheck1.json`, `recheck2.json` | per `/principles/recheck_rules.md` |
 | S14 | the last recheck's file, `holdings.csv` | Holdings and Allocation tabs, Data top-up columns | rows match the last recheck exactly (read back) |
 

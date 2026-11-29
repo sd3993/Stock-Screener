@@ -26,7 +26,7 @@ Single entry point for the deterministic scripts under `scripts/`: which script 
 | [`thesis.py`](thesis.py) | Registering a company's thesis markers and checking them | S12, S9 |
 | [`sheet_write.py`](sheet_write.py) | Writing the listing or allocation to the sheet with read-back | S12, S14 |
 | [`sheet_layout.py`](sheet_layout.py) | Changing the sheet to the List + Watchlist layout, or repairing its headers, formulas and formats | manual (with the user's go-ahead) |
-| [`kite_holdings.py`](kite_holdings.py) | Pulling holdings from Kite to the local copy and the sheet | S1, S13 |
+| [`kite_holdings.py`](kite_holdings.py) | Reading the holdings from the sheet; pulling them from Kite to the local copy and the sheet when the user asks | S1, S13 |
 | [`google_sheets.py`](google_sheets.py) | Every read and write of the Google Sheet (not run) | imported |
 | [`web_get_google_token.py`](web_get_google_token.py) | Signing in to Google for the sheet, or checking the login | S1 setup, when a script says "Google login needed" |
 | [`wf_lib.py`](wf_lib.py) | Shared helpers for the workflow scripts (not run) | imported |
