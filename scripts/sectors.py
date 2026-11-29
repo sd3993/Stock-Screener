@@ -191,7 +191,7 @@ def shp_newest(sym):
     d = W.scr(sym, 'shareholding')
     q = (d or {}).get('quarters') or []
     try:
-        return W.fyq_of_label(q[-1]) if q else None
+        return W.q_of_label(q[-1]) if q else None
     except (KeyError, ValueError, IndexError):
         return None
 
@@ -259,7 +259,7 @@ def cmd_syms(a):
         pool = list(dict.fromkeys(q + hs))
         def needs(s):
             n = shp_newest(s)
-            return not os.path.exists(W.scr_path(s, 'overview')) or n is None or W.fyq_index(n) < W.fyq_index(rq)
+            return not os.path.exists(W.scr_path(s, 'overview')) or n is None or W.q_index(n) < W.q_index(rq)
         todo = [s for s in pool if needs(s)]
         hist_pool = sorted(set(universe(run)) | set(pool))
         what = (f'{len(pool)} queued and holdings, {len(todo)} without overview.json or a {rq} shareholding.json '
@@ -343,17 +343,17 @@ def at(dates, pts, d, gap=21):
 
 def quarter_ends(today, n):
     """The last n quarter-ends on or before today, oldest first."""
-    out, e = [], W.fyq_end(W.fyq_of(today))
+    out, e = [], W.q_end(W.q_of(today))
     if e > today:
-        e = W.fyq_end(prev_q(W.fyq_of(today)))
+        e = W.q_end(prev_q(W.q_of(today)))
     while len(out) < n:
         out.append(e)
-        e = W.fyq_end(prev_q(W.fyq_of(e)))
+        e = W.q_end(prev_q(W.q_of(e)))
     return sorted(out)
 
 
 def prev_q(q):
-    return W.fyq_from_index(W.fyq_index(q) - 1)
+    return W.q_from_index(W.q_index(q) - 1)
 
 
 def now_values(syms, u, use_overview):
@@ -390,7 +390,7 @@ def inst_chg(sym, rq):
     if len(qs) < 5:
         return None
     try:
-        if W.fyq_index(rq) - W.fyq_index(W.fyq_of_label(qs[-1])) > 1:
+        if W.q_index(rq) - W.q_index(W.q_of_label(qs[-1])) > 1:
             return None  # stale
     except (KeyError, ValueError):
         return None

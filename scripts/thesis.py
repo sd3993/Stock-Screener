@@ -3,7 +3,7 @@
   python -I scripts/thesis.py check <SYM>... | --all | --sectors   (S9)
 
 ---- register ----
-Inputs: the company's newest analysis folder (config.analysis_dirs: runs/companies/<SYM>/<FYaabbQn>/, named after the
+Inputs: the company's newest analysis folder (config.analysis_dirs: runs/companies/<SYM>/<YYYY-MM>/, named after the
   results quarter the analysis used; a folder holding only a price or theme watch.json is skipped) and in it the highest recheck<N>.json (the agreed analysis; only main.json:
   refused, its rechecks aren't done); data/companies/<SYM>/index.json (basis); the run's sectors.json (each sector's
   marker ids). Without SYMs: every company in runs/companies/ with an analysis folder.
@@ -19,7 +19,7 @@ Output: the thesis file (config.thesis_path: runs/companies/<SYM>/thesis.json): 
   company was rejected.
 Checks (any failure: that company is not written, its problems are listed, exit 1; the analysis goes back to its
   recheck):
-  every status: status list/watch/hold/exit/reject; analysed_on given; results_used FYaabbQn.
+  every status: status list/watch/hold/exit/reject; analysed_on given; results_used a quarter name (YYYY-MM).
   status other than reject: basis consolidated/standalone in index.json; visible_until a valid YYYY-MM-DD date; years an
     integer from 2 to 7; 4-6 markers; at least 3 company-level; every marker's on revenue, visibility or other; at least
     2 markers on revenue or visibility; a company-level "script" marker on revenue uses the metric sales_yoy_ttm (revenue
@@ -387,8 +387,8 @@ def check_company(sym, run, today, sectors):
         c2 = Co(sym, 'standalone' if c.basis == 'consolidated' else 'consolidated')
         nq = c2.newest()
     try:
-        if nq and th.get('results_used') and W.fyq_index(W.fyq_of_label(nq)) - W.fyq_index(th['results_used']) >= 2:
-            reasons['re-analyse'].append(f"half-yearly re-analysis due: newest declared {W.fyq_of_label(nq)}, thesis used {th['results_used']}")
+        if nq and th.get('results_used') and W.q_index(W.q_of_label(nq)) - W.q_index(th['results_used']) >= 2:
+            reasons['re-analyse'].append(f"half-yearly re-analysis due: newest declared {W.q_of_label(nq)}, thesis used {th['results_used']}")
     except ValueError:
         reasons['verify'].append(f"results_used {th.get('results_used')!r} not a quarter name")
     # integrity
@@ -525,7 +525,7 @@ def validate(a, basis, sectors):
         if not a.get(k):
             p.append(f'{k} missing')
     if a.get('results_used') and not W.QRE.match(str(a['results_used'])):
-        p.append(f'results_used {a["results_used"]!r} not FYaabbQn')
+        p.append(f'results_used {a["results_used"]!r} not a quarter name (YYYY-MM)')
     return p
 
 

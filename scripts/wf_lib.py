@@ -1,15 +1,17 @@
 # Shared helpers for the workflow scripts (run.py, screens.py, sectors.py, thesis.py, sheet_write.py); not run by itself.
 # Atomic writes (temp file, then rename), the screener cache (data/companies/<SYM>/scr/<name>.json), industry labels,
-# quarter names (FYaabbQn: the Indian fiscal year from April 20aa to March 20bb, Q1 = Apr-Jun ... Q4 = Jan-Mar;
-# FY2627Q2 = Jul-Sep 2026; built and parsed only here), and the sheet through
+# quarter and period names (YYYY-MM, the month a quarter ends: 2026-09 = Jul-Sep 2026, whatever a company's own
+# year-end; a period of another length adds its months: 2026-03_12m, 2026-09_6m; built and parsed only here), each
+# company's year-ends from its statements, and the sheet through
 # google_sheets.py (imported only when the sheet is used, so the rest stays standard library only).
 import calendar, csv, datetime as dt, io, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import COMPANIES_DIR, run_dir  # noqa: E402,F401
 
-RUN_RE = re.compile(r'^FY(\d{2})(\d{2})Q([1-4])(_full)?$')
-QRE = re.compile(r'^FY(\d{2})(\d{2})Q([1-4])$')
+RUN_RE = re.compile(r'^(\d{4})-(03|06|09|12)(_full)?$')
+QRE = re.compile(r'^(\d{4})-(03|06|09|12)$')
+PERIOD_RE = re.compile(r'^(\d{4})-(0[1-9]|1[0-2])(?:_(\d{1,2})m)?$')
 MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 MON_NUM = {m: i for i, m in enumerate(calendar.month_abbr) if m}  # 'Jan' -> 1
 
@@ -64,8 +66,8 @@ def add_years(d, n):
 
 
 def parse_period(lbl):
-    """'Mar 2015' / 'Mar 2015 15m' / '31-MAR-2026' -> (date, months)."""
-    p = lbl.replace('-', ' ').split()
+    """'Mar 2015' / 'Mar 2015 15m' / 'Mar 2023 (S) 2m' / '31-MAR-2026' -> (date, months)."""
+    p = [x for x in lbl.replace('-', ' ').split() if x != '(S)']
     if len(p) >= 3 and p[0].isdigit():  # 31 MAR 2026
         return month_end(int(p[2]), MON_NUM[p[1].title()]), 12
     months = int(p[2][:-1]) if len(p) > 2 and p[2].endswith('m') else 12
@@ -73,50 +75,96 @@ def parse_period(lbl):
 
 
 # ---------- quarters ----------
-def fyq_name(fy, q):
-    """(2027, 2) -> 'FY2627Q2'; fy is the year the fiscal year ends (in March)."""
-    return f'FY{(fy - 1) % 100:02d}{fy % 100:02d}Q{q}'
+def q_name(y, m):
+    """(2026, 9) -> '2026-09': the quarter ending in month m (3, 6, 9 or 12) of year y."""
+    if m not in (3, 6, 9, 12):
+        raise ValueError(f'a quarter ends in March, June, September or December, not month {m}')
+    return f'{y:04d}-{m:02d}'
 
 
-def fyq_parse(fyq):
-    """'FY2627Q2' -> (2027, 2): the year the fiscal year ends and the quarter. bb 90-99 is 19bb, else 20bb."""
-    m = QRE.match(fyq or '')
-    if not m or (int(m.group(1)) + 1) % 100 != int(m.group(2)):
-        raise ValueError(f'not a quarter name: {fyq!r} (FYaabbQn: the fiscal year from April 20aa to March 20bb, '
-                         f'bb = aa + 1, n = 1-4)')
-    bb = int(m.group(2))
-    return (1900 + bb if bb >= 90 else 2000 + bb), int(m.group(3))
+def q_parse(q):
+    """'2026-09' -> (2026, 9)."""
+    m = QRE.match(q or '')
+    if not m:
+        raise ValueError(f'not a quarter name: {q!r} (YYYY-MM, the month the quarter ends: 03, 06, 09 or 12)')
+    return int(m.group(1)), int(m.group(2))
 
 
-def fyq_end(fyq):
-    """'FY2627Q2' -> date(2026, 9, 30)."""
-    fy, q = fyq_parse(fyq)
-    y, mo = (fy - 1, 3 * q + 3) if q < 4 else (fy, 3)
-    return month_end(y, mo)
+def q_end(q):
+    """'2026-09' -> date(2026, 9, 30)."""
+    return month_end(*q_parse(q))
 
 
-def fyq_of(d):
-    """date (any day of a quarter) -> 'FYaabbQn'."""
-    q = {4: 1, 5: 1, 6: 1, 7: 2, 8: 2, 9: 2, 10: 3, 11: 3, 12: 3, 1: 4, 2: 4, 3: 4}[d.month]
-    fy = d.year + 1 if d.month >= 4 else d.year
-    return fyq_name(fy, q)
+def q_of(d):
+    """date (any day of a quarter) -> its quarter name, e.g. 2026-08-10 -> '2026-09'."""
+    return q_name(d.year, (d.month + 2) // 3 * 3)
 
 
-def fyq_of_label(label):
-    """screener period label 'Sep 2026' (or '30-SEP-2026') -> 'FY2627Q2'."""
-    return fyq_of(parse_period(label)[0])
+def q_of_label(label):
+    """screener period label 'Sep 2026' (or '30-SEP-2026') -> '2026-09'."""
+    return q_of(parse_period(label)[0])
 
 
-def fyq_index(fyq):
+def q_index(q):
     """A running quarter number, so differences count quarters."""
-    fy, q = fyq_parse(fyq)
-    return fy * 4 + q
+    y, m = q_parse(q)
+    return y * 4 + m // 3
 
 
-def fyq_from_index(i):
-    """The quarter name of a running quarter number (fyq_index's inverse)."""
-    fy, q0 = divmod(i - 1, 4)
-    return fyq_name(fy, q0 + 1)
+def q_from_index(i):
+    """The quarter name of a running quarter number (q_index's inverse)."""
+    y, k = divmod(i - 1, 4)
+    return q_name(y, 3 * (k + 1))
+
+
+def period_name(end, months=3):
+    """A period by its end date and length: a quarter is its quarter name ('2026-09'); any other length adds its
+    months ('2026-03_12m', '2026-09_6m', '2015-12_15m')."""
+    return f'{end.year:04d}-{end.month:02d}' + ('' if months == 3 else f'_{months}m')
+
+
+def period_parse(p):
+    """'2026-03_12m' -> (date(2026, 3, 31), 12); '2026-09' -> (date(2026, 9, 30), 3)."""
+    m = PERIOD_RE.match(p or '')
+    if not m:
+        raise ValueError(f'not a period name: {p!r} (YYYY-MM for a quarter, YYYY-MM_<n>m for n months)')
+    return month_end(int(m.group(1)), int(m.group(2))), int(m.group(3) or 3)
+
+
+def year_ends(sym):
+    """{year: (end date, months)} of the company's financial years, from its saved screener statements (both bases;
+    'Dec 2025', 'Mar 2022 15m', 'Mar 2024 (S)')."""
+    out = {}
+    d = os.path.join(COMPANIES_DIR, sym, 'scr')
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else ():
+        if not f.startswith('profit_loss') or not f.endswith('.json'):
+            continue
+        for lbl in (load(os.path.join(d, f)) or {}).get('years') or []:
+            try:
+                e, n = parse_period(str(lbl))
+            except (KeyError, ValueError, IndexError):
+                continue  # 'TTM' and the like
+            out.setdefault(e.year, (e, n))
+    return out
+
+
+def year_end(sym, year):
+    """(end date, months) of the company's financial year that ends in `year`: from its statements; a year they don't
+    show takes the month of the nearest year they do (12 months); no statements: March."""
+    ye = year_ends(sym)
+    if year in ye:
+        return ye[year]
+    if not ye:
+        return month_end(year, 3), 12
+    near = min(ye, key=lambda y: (abs(y - year), -y))
+    return month_end(year, ye[near][0].month), 12
+
+
+def is_year_end_quarter(sym, q):
+    """Whether quarter q is the last quarter of one of the company's financial years (its results are the annual,
+    audited ones)."""
+    e = q_end(q)
+    return year_end(sym, e.year)[0] == e
 
 
 # ---------- files ----------

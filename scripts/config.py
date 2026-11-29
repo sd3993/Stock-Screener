@@ -1,9 +1,9 @@
 import glob, os
 # Shared paths for the scripts. The run folder is the RUN environment variable if set,
-# else RUN below, else the newest runs/FY* folder (run-folder layout: workflow/WORKFLOW.md). Run every script from the project root.
+# else RUN below, else the newest runs/<YYYY-MM> folder (run-folder layout: workflow/WORKFLOW.md). Run every script from the project root.
 # Every run-folder, shared-run-file and company-output path the scripts use comes from the functions below, so a layout
 # change is one edit here (/COMMON_AI.md: data/ = reusable facts; runs/ = predictive or judgement outputs).
-RUN = 'FY2627Q2'  # e.g. 'FY2627Q2' or 'FY2627Q2_full'; set at run start (S1)
+RUN = '2026-09'  # e.g. '2026-09' or '2026-09_full'; set at run start (S1)
 RUNS_DIR = 'runs'
 
 
@@ -11,19 +11,19 @@ def run_dir():
     r = os.environ.get('RUN') or RUN
     if r:
         return os.path.join(RUNS_DIR, r)
-    runs = sorted(d for d in glob.glob(os.path.join(RUNS_DIR, 'FY*')) if os.path.isdir(d))
+    runs = sorted(d for d in glob.glob(os.path.join(RUNS_DIR, '[0-9][0-9][0-9][0-9]-[0-9][0-9]*')) if os.path.isdir(d))
     if not runs:
-        raise SystemExit('no run folder: create runs/<FYaabbQn>/ and set RUN in scripts/config.py')
+        raise SystemExit('no run folder: create runs/<YYYY-MM>/ and set RUN in scripts/config.py')
     return runs[-1]
 
 
 def run_path(name):
-    """A run folder by name (FY2627Q2, FY2627Q2_full)."""
+    """A run folder by name (2026-09, 2026-09_full)."""
     return os.path.join(RUNS_DIR, name)
 
 
 def all_runs():
-    return sorted(d for d in glob.glob(os.path.join(RUNS_DIR, 'FY*')) if os.path.isdir(d))
+    return sorted(d for d in glob.glob(os.path.join(RUNS_DIR, '[0-9][0-9][0-9][0-9]-[0-9][0-9]*')) if os.path.isdir(d))
 
 
 def shared_path(name):
@@ -47,17 +47,17 @@ def marker_history_path(sym):
 
 
 def analysis_dir(sym, results_quarter):
-    """A company's deep analysis and its rechecks (S11): one folder per results quarter the analysis used (FYaabbQn)."""
+    """A company's deep analysis and its rechecks (S11): one folder per results quarter the analysis used (YYYY-MM)."""
     return os.path.join(company_runs_dir(sym), results_quarter)
 
 
 def analysis_dirs(sym):
     """A company's analysis folders, oldest first; the last holds the latest analysis."""
-    from wf_lib import fyq_index  # quarter names are defined in wf_lib (imported here, as wf_lib imports config)
+    from wf_lib import q_index  # quarter names are defined in wf_lib (imported here, as wf_lib imports config)
 
     def index(x):
         try:
-            return fyq_index(x)
+            return q_index(x)
         except ValueError:
             return None
     d = company_runs_dir(sym)

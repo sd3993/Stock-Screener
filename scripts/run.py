@@ -1,17 +1,17 @@
 """A run's own bookkeeping: setup (S1), the company list (S7), the pending check (after each S12).
-  python -I scripts/run.py setup <FYaabbQn> --mode full|recheck [--suffix _full] [--no-sheet] [--sheet-only]
+  python -I scripts/run.py setup <YYYY-MM> --mode full|recheck [--suffix _full] [--no-sheet] [--sheet-only]
   python -I scripts/run.py list [--mode full|recheck]      (default mode: the first line of <run>/progress.md)
   python -I scripts/run.py pending [<run folder>]
 
 ---- setup (workflow/s1_setup.md) ----
 Creates the run folder, sets RUN in config.py, copies the last full run's sector map in recheck mode, and points the sheet's pending tab at the run quarter. Step 4 (holdings) is kite_holdings.py.
-Inputs: the quarter (the latest ended one), the mode; recheck: the newest runs/FY*/ whose progress.md starts "Mode: full".
-Outputs: runs/<FYaabbQn><suffix>/ with progress.md (mode line, claim line, empty checklist; recheck: where the sector map
+Inputs: the quarter (the latest ended one), the mode; recheck: the newest runs/<YYYY-MM>/ whose progress.md starts "Mode: full".
+Outputs: runs/<YYYY-MM><suffix>/ with progress.md (mode line, claim line, empty checklist; recheck: where the sector map
   came from) and status.csv (header only); recheck: sector_map.md, sectors.json, sector_of.tsv copied in; RUN = '<name>'
   in scripts/config.py (only that line; checked by importing it again); the sheet (google_sheets.py): the pending tab
-  (sheetId 105, "Pending <FYaabbQn> results") renamed to the run quarter and its rows 2+ cleared (kept as is when it
+  (sheetId 105, "Pending <YYYY-MM> results") renamed to the run quarter and its rows 2+ cleared (kept as is when it
   already has that name), and its name in Data!BA1, both read back.
-Refuses: a quarter name that isn't FYaabbQn (n 1-4) or hasn't ended; a run folder that already has a progress.md (resume
+Refuses: a quarter name that isn't YYYY-MM (the quarter-end month: 03, 06, 09 or 12) or hasn't ended; a run folder that already has a progress.md (resume
   it instead); recheck mode with no full run ("no full run yet: run full first"). A folder without progress.md (a run
   stopped half-way) is completed. The sheet unreachable or failing: the local part stands, a line starting "SHEET NOT UPDATED"
   is printed, exit 0; --sheet-only redoes just the sheet step for an existing run.
@@ -122,7 +122,7 @@ def sheet_step(q):
 
 def cmd_setup(a):
     try:
-        end = W.fyq_end(a.quarter)
+        end = W.q_end(a.quarter)
     except ValueError as e:
         W.fail(str(e))
     if end > dt.date.today():
@@ -317,7 +317,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest='cmd', required=True, help='the mode; <mode> --help for its own help')
     p = sp.add_parser('setup', help='create the run folder (S1)', description=doc_part('setup'), formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('quarter', help='the run quarter, FYaabbQn (the latest ended one)')
+    p.add_argument('quarter', help='the run quarter, YYYY-MM (the month the latest ended quarter ends)')
     p.add_argument('--mode', choices=['full', 'recheck'], help='the run mode (required unless --sheet-only)')
     p.add_argument('--suffix', default='', choices=['', '_full'], help="folder name suffix (default: none)")
     p.add_argument('--no-sheet', action='store_true', help='skip the sheet step')

@@ -1,7 +1,8 @@
 """S8 downloads from the company's saved screener answers (run scr_company.py first): results filings (last 8),
 investor presentations and call transcripts (last 6 quarters), governance and business filings (3 years) from the
 NSE announcements; annual reports (last 3) and exchange-hosted transcripts from the document list. PDFs with text,
-into data/companies/<SYM>/<FYaabbQn>/, recorded in index.json; nothing indexed is downloaded again. An index entry whose
+into data/companies/<SYM>/<YYYY-MM>/ (an annual report in the quarter its financial year ends, per the company's
+statements), recorded in index.json; nothing indexed is downloaded again. An index entry whose
 file is not on disk is dropped and the file fetched again; a failed download is listed once under missing; an annual
 report without a numeric year (screener's "Unknown") is skipped. NSE archive links (.com and .in) go to archives.nseindia.com.
   python scripts/scr_docs.py SYM
@@ -12,15 +13,15 @@ if __name__ == '__main__' and {'-h', '--help'} & set(sys.argv[1:]):
     sys.exit(0)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import COMPANIES_DIR as FILINGS_DIR
-from wf_lib import fyq_name, fyq_of
+from wf_lib import period_name, q_of, year_end
 
-def fy_quarter(d):
-    """Quarter label of the quarter that contains date d, e.g. 2026-08-10 -> FY2627Q2."""
-    return fyq_of(d)
+def quarter_of(d):
+    """The quarter name of the quarter that contains date d, e.g. 2026-08-10 -> 2026-09."""
+    return q_of(d)
 
 def reported_quarter(d):
     """Quarter a results filing, transcript or presentation filed on date d reports: the one ended before d."""
-    return fy_quarter(dt.date(d.year, ((d.month - 1) // 3) * 3 + 1, 1) - dt.timedelta(days=1))
+    return quarter_of(dt.date(d.year, ((d.month - 1) // 3) * 3 + 1, 1) - dt.timedelta(days=1))
 
 def parse_date(s):
     if not s:
@@ -138,7 +139,7 @@ for a in load('announcements').get('announcements', []):
     elif cat in ('insider_trading', 'acquisition', 'fund_raise', 'credit_rating', 'buyback') or GOV.search(nc + ' ' + head):
         gov.append((d, url, 'filing:' + (cat or 'other'), head))
 for d, url, typ, head in res[:8] + calls + gov[:120]:
-    q = reported_quarter(d) if typ in ('results', 'earnings_call') else fy_quarter(d)
+    q = reported_quarter(d) if typ in ('results', 'earnings_call') else quarter_of(d)
     ident = url_id(url)
     src = 'bse' if 'bseindia' in url else 'nse' if 'nseindia' in url else 'web'
     kind = typ.split(':')[0]
@@ -149,10 +150,11 @@ for r in docs.get('annual_reports', [])[:3]:
     if not url or not str(y or '').isdigit() or not url.lower().endswith('.pdf'):  # screener gives "Unknown" for some years
         skipped.append(f"annual report {y}: {url or 'no link'}")
         continue
-    q = fyq_name(int(y), 4)
+    end, months = year_end(sym, int(y))  # screener's year is the year the financial year ends
+    per = period_name(end, months)
     ident = url_id(url)
-    n += bool(get(sym, idx, url, q, f'annual_report_FY{y}_{ident}.pdf', 'annual_report', f'FY{y}',
-                  dt.date(int(y), 3, 31), 'bse' if 'bseindia' in url else 'web', ident, text=True))
+    n += bool(get(sym, idx, url, q_of(end), f'annual_report_{per}_{ident}.pdf', 'annual_report', per,
+                  end, 'bse' if 'bseindia' in url else 'web', ident, text=True))
 for r in docs.get('earnings_calls', [])[:6]:
     url, d = r.get('url') or '', parse_date(r.get('quarter'))  # "Aug 2026": the call's month
     if not d or not re.search(r'bseindia|nseindia', url):

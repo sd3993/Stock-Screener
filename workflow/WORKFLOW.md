@@ -10,9 +10,9 @@ Screening (S2, S3) is market-wide and the sector map never excludes a company: `
 
 ## Universal workflow rules
 
-- Quarter names are `FYaabbQn`: the Indian fiscal year from April 20aa to March 20bb, and its quarter (Q1 = Apr-Jun, Q2 = Jul-Sep, Q3 = Oct-Dec, Q4 = Jan-Mar), e.g. `FY2627Q2` = Jul-Sep 2026. Run folders, analysis folders, document folders and every quarter field in the files use them; scripts build and parse them only through `scripts/wf_lib.py`.
+- Quarter names are `YYYY-MM`, the month the quarter ends (`2026-09` = July-September 2026), the same for every company whatever its financial year-end. A period of another length adds its months (`2026-03_12m` = the 12 months to March 2026, `2026-09_6m`, a transition year `2022-03_15m`). Run folders, analysis folders, document folders and every quarter and period field in the files use them; whether a quarter ends a company's financial year comes from its statements. Scripts build and parse them only through `scripts/wf_lib.py`.
 - Tiers (script / light / standard / deep / deepest) are the global capability tiers (`~/.common-ai/COMMON_AI.md`); the step table gives each step's tier, with the reason wherever it is deepest.
-- Outputs are in the run folder `runs/<FYaabbQn>/` unless noted; a company's own judgement outputs are in `runs/companies/<SYM>/` (its thesis, marker-check history, and its analyses in one folder per results quarter, `runs/companies/<SYM>/<FYaabbQn>/`).
+- Outputs are in the run folder `runs/<YYYY-MM>/` unless noted; a company's own judgement outputs are in `runs/companies/<SYM>/` (its thesis, marker-check history, and its analyses in one folder per results quarter, `runs/companies/<SYM>/<YYYY-MM>/`).
 
 ## Steps
 
@@ -69,11 +69,11 @@ Every recheck step also follows `recheck.md`.
 
 ### Data folders (`data/`)
 
-- `data/companies/<SYM>/`: everything about one company, shared across runs: documents and their text in quarter folders (`FY2627Q1/` …), cached screener answers in `scr/`, BSE answers in `bse/`, and `index.json`, `facts.json`, `search_log.json`. `data/market/`: market-wide answers. `data/kite/`: holdings pulled from Kite (latest `holdings.csv` and dated copies). `data/playbook/`: market-wide price and P/E history, read by S4's stage numbers.
+- `data/companies/<SYM>/`: everything about one company, shared across runs: documents and their text in quarter folders (`2026-06/` …), cached screener answers in `scr/`, BSE answers in `bse/`, and `index.json`, `facts.json`, `search_log.json`. `data/market/`: market-wide answers. `data/kite/`: holdings pulled from Kite (latest `holdings.csv` and dated copies). `data/playbook/`: market-wide price and P/E history, read by S4's stage numbers.
 
 ### Run folders and shared files (`runs/`, git-ignored)
-- `runs/<FYaabbQn>/`: one folder per run, named after the latest quarter that has ended; the mode is the first line of its `progress.md`. A second run in the same quarter (a full run after that quarter's recheck run) gets the suffix `_full` (`runs/FY2627Q2_full/`). How scripts pick the run: `/scripts/SCRIPTS.md`.
-- Run-scoped only, in `runs/<FYaabbQn>/`: the run's progress and status, screens and triage, gate decisions, that run's sector map and allocation.
-- Per company, across runs, in `runs/companies/<SYM>/`: `thesis.json` (the current thesis markers, S12), `marker_checks.csv` (S9 history), and `<FYaabbQn>/` per results quarter the analysis used (S11 and its rechecks; the newest folder is the latest analysis). A recheck run works from these and the copied sector map alone.
+- `runs/<YYYY-MM>/`: one folder per run, named after the latest quarter that has ended; the mode is the first line of its `progress.md`. A second run in the same quarter (a full run after that quarter's recheck run) gets the suffix `_full` (`runs/2026-09_full/`). How scripts pick the run: `/scripts/SCRIPTS.md`.
+- Run-scoped only, in `runs/<YYYY-MM>/`: the run's progress and status, screens and triage, gate decisions, that run's sector map and allocation.
+- Per company, across runs, in `runs/companies/<SYM>/`: `thesis.json` (the current thesis markers, S12), `marker_checks.csv` (S9 history), and `<YYYY-MM>/` per results quarter the analysis used (S11 and its rechecks; the newest folder is the latest analysis). A recheck run works from these and the copied sector map alone.
 - Shared across runs: `runs/verdict_history.csv` (S12), `runs/sector_calls.csv` and `runs/sector_marker_states.csv` (S5).
 - Every path above comes from `scripts/config.py`, so a layout change is one edit there.
