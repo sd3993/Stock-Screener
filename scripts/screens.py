@@ -1,10 +1,10 @@
 """S2 (workflow/s2_screens.md): the market screens and whole-market sweep, and the universe built from their pages.
 If screener.in can't be reached: sources/screener.md.
-  uvx --from screener-mcp==0.5.0 python scripts/screens.py run [--only T3,B05,Q1B02] [--probe-only]   (logged in)
+  python -I scripts/screens.py run [--only T3,B05,Q1B02] [--probe-only]   (logged in)
   python -I scripts/screens.py build        (universe.csv from the saved pages; also run by "run" after each query)
 run: the column probe, the query-field probes and groups, then every idea screen, whole-market band and extra sweep, each
-  page saved straight to its file, and the universe rebuilt and checked after each query. Screens need the screener
-  login from the environment (sources/screener.md); no JSON on the command line, so any shell works.
+  page saved straight to its file, and the universe rebuilt and checked after each query. Screens use the shared
+  screener login per the global Screener standard; no JSON on the command line, so any shell works.
 build: <run>/universe.csv from every saved page in <run>/screens/ (<ID>_<desc|asc>_p<NN>.json): one row per symbol with
   hits (the T screens it matched), in_sweep (in a B band) and every field found under screener's names (Q pages only add
   fields); warns (exit 1) when a query's saved companies don't add up to its total or a column of screens.json never
@@ -28,6 +28,7 @@ Resumable: saved pages, probes and _groups.json are reused (delete _groups.json 
 """
 import argparse, asyncio, glob, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'screener.in'))
 import scr_tool
 import wf_lib as W
 from config import run_dir
@@ -265,7 +266,7 @@ def cmd_build(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest='cmd', required=True, help='the mode; <mode> --help for its own help')
-    p = sp.add_parser('run', help='probes, screens and sweeps (uvx, logged in)', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('run', help='probes, screens and sweeps (logged in)', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--only', help='comma-separated query IDs (T3,B05,Q1B02)')
     p.add_argument('--probe-only', action='store_true', help='stop after the column probe, query-field probes and groups')
     sp.add_parser('build', help='universe.csv from the saved pages', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

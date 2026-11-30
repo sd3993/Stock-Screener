@@ -4,7 +4,7 @@ You fetch and store everything the analysis of one company will need, extract it
 
 1. Read `/principles/data_rules.md`, `/workflow/fetch_learnings.md` (known quirks; apply them) and `/sources/screener.md` and `/sources/exchanges.md`.
 2. **Data** (skip what's cached and current per `/principles/data_rules.md`). The orchestrator has already run the two fetch scripts (S8), in this order. Check their printed summaries against this list and fill any gap (`/sources/SOURCES.md`; if screener.in can't be reached: `/sources/screener.md`):
-   - `uvx --from screener-mcp==0.5.0 python scripts/scr_company.py <SYM>` puts the company's screener answers in `data/companies/<SYM>/scr/`, with no model tokens:
+   - `python -I scripts/scr_company.py <SYM>` puts the company's screener answers in `data/companies/<SYM>/scr/`, with no model tokens:
      - statements, 12 years, consolidated and standalone;
      - every quarter on screener's page (13);
      - shareholding for 12 quarters;
@@ -15,7 +15,7 @@ You fetch and store everything the analysis of one company will need, extract it
      - NSE's pledge, SAST, corporate-action and shareholding-pattern feeds, and promoter holding and pledge per quarter from the filed shareholding-pattern XBRLs (`scr/shp_history.json`; use it for the shareholding figures in step 4);
      - credit-rating letters.
    - `python scripts/scr_docs.py <SYM>` downloads the documents those lists point to (step 3).
-3. **Documents** into `data/companies/<SYM>/<YYYY-MM>/`: the exchange PDF with text via `python scripts/pdf_text.py <pdf> 1 9999 <pdf>.txt`:
+3. **Documents** into `data/companies/<SYM>/<YYYY-MM>/`: the exchange PDF with text via `pdf_text.py <pdf> 1 9999 <pdf>.txt`:
    - annual reports for the last 3 years;
    - results filings for the last 6 quarters (half-yearly filers such as many SME companies: the last 4 half-years), plus the half-year results that carry the half-year cash flow and balance sheet. Older periods restated in a later filing (e.g. a move to Ind AS) are recorded both as filed and as restated;
    - the last 6 earnings-call transcripts and last 4 investor presentations; the latest AGM proceedings or chairman's speech;

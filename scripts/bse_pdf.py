@@ -12,16 +12,25 @@ d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'd
 os.makedirs(d, exist_ok=True)
 maxl = int(os.environ.get('MAXL', 40))
 here = os.path.dirname(os.path.abspath(__file__))
+bse_dir = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'bse')
+if bse_dir not in sys.path:
+    sys.path.insert(0, bse_dir)
+import bse_tool
+session = bse_tool.get_session()
 for f in files:
     p = os.path.join(d, f)
     if not os.path.exists(p) or os.path.getsize(p) < 2000:
         for sub in ('AttachHis', 'AttachLive'):
-            subprocess.run(['curl.exe', '-s', '-m', '60', '-o', p, 'https://www.bseindia.com/xml-data/corpfiling/%s/%s' % (sub, f)])
+            try:
+                session.download('https://www.bseindia.com/xml-data/corpfiling/%s/%s' % (sub, f), p)
+            except Exception:
+                pass
             if os.path.exists(p) and os.path.getsize(p) > 2000:
                 break
     txt = p[:-4] + '.txt'
     if not os.path.exists(txt):
-        subprocess.run([sys.executable, '-I', os.path.join(here, 'pdf_text.py'), p, '1', '50', txt], capture_output=True)
+        pdf_tool = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'pdf', 'pdf_text.py')
+        subprocess.run([sys.executable, '-I', pdf_tool, p, '1', '50', txt], capture_output=True)
     print('=====', f, os.path.getsize(p) if os.path.exists(p) else 'missing')
     if not os.path.exists(txt):
         print('  (no text extracted)')

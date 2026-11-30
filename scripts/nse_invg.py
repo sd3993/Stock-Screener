@@ -1,9 +1,8 @@
 """NSE investigation circulars (department INVG: SEBI orders, debarments, surveillance actions): keep them locally and search them by name.
 
 Modes (run from the project root):
-  fetch    uvx --from screener-mcp==0.5.0 --with pymupdf python scripts/nse_invg.py fetch [--from YYYY-MM] [--no-list]
-           Refreshes data/market/nse_invg/list.json month by month from NSE's circulars feed (INVG department only; the feed
-           is read through the screener library's NSE session, hence uvx), downloads every listed circular not yet on disk
+  fetch    python -I scripts/nse_invg.py fetch [--from YYYY-MM] [--no-list]
+           Refreshes data/market/nse_invg/list.json month by month from NSE's circulars feed (INVG department only), downloads every listed circular not yet on disk
            (PDF or ZIP, curl.exe from archives.nseindia.com) and extracts text once to <file>.txt beside it (a ZIP's .txt holds each
            member PDF under a '<!-- member: name -->' marker). Already-downloaded files are never fetched again.
              --from YYYY-MM   first month to list (default: the month of the newest listed circular, so the last month is re-read;
@@ -19,7 +18,7 @@ Modes (run from the project root):
            circular id (INVGnnnnn), date, subject, name, and the matched line (a match across a line break shows both lines).
            --json writes {"hits": [{circular, date, subject, name, line}], "no_text_layer": [...]}.
            Exit codes: 0 = at least one hit, 1 = no hits, 2 = usage or data error (no names, empty data folder).
-  names    uvx --from screener-mcp==0.5.0 python scripts/nse_invg.py names SYM [SYM ...] [--out file.json]
+  names    python -I scripts/nse_invg.py names SYM [SYM ...] [--out file.json]
            Builds each company's search names: the company name (data/companies/<SYM>/scr/overview.json, "Ltd" kept as filed) and every
            promoter and promoter-group holder named in its latest filed shareholding-pattern XBRL (newest row of scr/shp_history.json;
            the XBRL is cached as scr/shp_latest.xml, fetched through the NSE session if absent). Named holders in institution

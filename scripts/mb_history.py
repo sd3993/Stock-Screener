@@ -3,7 +3,7 @@
 sales with TTM sales (market cap = the ratio x sales). Saved as data/companies/<SYM>/scr/history.json; a company already
 saved is skipped unless --refresh, or --recheck-empty (re-fetches saved companies with a series that has no values, unless the standalone series were
 already checked). --workers N fetches N companies at once (default 1); the library's shared pacing and 429 cooldown still apply. Input: symbols, or a CSV with columns sym and (optionally) screener_id (e.g. the file sectors.py syms --history writes).
-  uvx --from screener-mcp==0.5.0 python scripts/mb_history.py SYM ... | --csv FILE [--refresh | --recheck-empty] [--workers N]
+  python -I scripts/mb_history.py SYM ... | --csv FILE [--refresh | --recheck-empty] [--workers N]
 Starts 1.2 s between requests, where screener stopped answering 429 at the same throughput as the library's 0.25 s
 (3 Nov 2026), and adds 0.05 s after each cooldown, up to 3 s, in case its limit tightens.
 Public mode by default, even when the screener login is in the environment; --login keeps the login (sources/screener.md).

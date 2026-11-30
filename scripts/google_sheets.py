@@ -4,8 +4,8 @@ by itself. Used by kite_holdings.py and, through wf_lib.sheets_mod(), by run.py,
 sheets_call(method, body=None, **params): one Sheets API v4 spreadsheets method on SHEET, e.g. 'get',
   'batchUpdate', 'values.batchGet', 'values.batchUpdate', 'values.batchClear'; returns the answer as a dict.
 sheet_get(ranges, render): the values of each range (values.batchGet), a list of 2-D lists.
-Login: tokens/google/token.json from web_get_google_token.py, loaded and refreshed without any interactive step; a
-  missing token or a failed refresh raises SheetError("Google login needed: run python scripts/web_get_google_token.py").
+Login: tokens/google/token.json (generated via `get_google_token.py` per the global Google Workspace standard),
+  loaded and refreshed without any interactive step; a missing token or a failed refresh raises SheetError("Google login needed: ...").
 Errors: every failure (login, HTTP, network) raises SheetError; callers print "SHEET NOT UPDATED" or exit 2 as their
   --help says. Google's per-minute quota: an HTTP 429 answer is retried after 65 seconds, up to 3 times.
 Test override: env SHEETS_STUB=<path to a .py file> whose call(method, params, body) answers instead of Google.
@@ -28,20 +28,22 @@ def _service():
             from google.auth.transport.requests import Request
             from google.oauth2.credentials import Credentials
             from googleapiclient.discovery import build
-            from web_get_google_token import SCOPES, TOKEN_PATH
         except ImportError as e:
             raise SheetError(f'Google API libraries missing ({e}); pip install google-api-python-client google-auth '
                              'google-auth-oauthlib')
-        need = 'Google login needed: run python scripts/web_get_google_token.py'
-        if not os.path.exists(TOKEN_PATH):
+        scopes = ['https://www.googleapis.com/auth/spreadsheets']
+        token_path = os.path.join('tokens', 'google', 'token.json')
+        need = ('Google login needed: run python ~/.common-ai/tools/google/get_google_token.py '
+                '--scopes https://www.googleapis.com/auth/spreadsheets')
+        if not os.path.exists(token_path):
             raise SheetError(f'{need} (no token yet)')
         try:
-            creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES)
+            creds = Credentials.from_authorized_user_file(token_path, scopes)
             if not creds.valid:
                 if not creds.refresh_token:
                     raise SheetError(f'{need} (token has no refresh token)')
                 creds.refresh(Request())
-                with open(TOKEN_PATH, 'w', encoding='utf-8') as f:
+                with open(token_path, 'w', encoding='utf-8') as f:
                     f.write(creds.to_json())
         except (GoogleAuthError, ValueError) as e:
             raise SheetError(f'{need} ({type(e).__name__}: {str(e)[:200]})')

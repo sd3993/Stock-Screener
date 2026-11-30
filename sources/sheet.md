@@ -1,8 +1,8 @@
 # The Google Sheet: access and layout
 
 ## Google Sheets (Google API Python client)
-Scripts reach the sheet through `scripts/google_sheets.py` (the official `google-api-python-client` with `google-auth`), no model tokens; the global standard for Google APIs and credentials is `~/.common-ai/tools/google.md`.
-- **Login:** `python scripts/web_get_google_token.py` (Sheets scope only) prints an authorization link; the user opens it and signs in as the sheet's owner, never the agent. The token lives in `tokens/google/token.json` (git-ignored, this project's own; never open, print or copy it) and renews itself without a browser; `--force` signs in again. A missing or unrenewable token makes every sheet script stop with "Google login needed".
+Scripts reach the sheet through `scripts/google_sheets.py` (the official `google-api-python-client` with `google-auth`), no model tokens, per the global Google Workspace standard.
+- **Login:** `get_google_token.py` (Sheets scope only, per the global Google Workspace standard) prints an authorization link; the user opens it and signs in as the sheet's owner, never the agent. The token lives in `tokens/google/token.json` (git-ignored, this project's own; never open, print or copy it) and renews itself without a browser; `--force` signs in again. A missing or unrenewable token makes every sheet script stop with "Google login needed".
 - **Calls:** `sheets_call(method, body, **params)` runs one Sheets API v4 spreadsheets method on the sheet (`get`, `batchUpdate`, `values.batchGet`, `values.batchUpdate`, `values.batchClear`) and returns its JSON answer. Send values with `"valueInputOption": "RAW"` so tickers, codes and dates aren't converted the way typed input is (strings such as "TRUE", "00123", "2026-11-03 21:30" and "=1+1" stay text, numbers stay numbers, JSON `true` becomes a boolean, which checkbox-style columns and `=$Q2=TRUE` rules need); use numeric sheetIds for formatting, and read back to verify.
 - Old verdicts (before 23 Oct 2026) are in the Drive copy "Stock Screener (archive, old verdicts as of 23 Oct 2026)".
 

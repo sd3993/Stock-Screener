@@ -15,7 +15,8 @@ v = json.loads(t.split('\n\n(captured at origin')[0].strip())
 os.makedirs(os.path.dirname(out), exist_ok=True)
 open(out, 'wb').write(base64.b64decode(v['b64']))
 txt = out[:-4] + '.txt'
-subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pdf_text.py'), out, '1', '60', txt], capture_output=True)
+pdf_tool = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'pdf', 'pdf_text.py')
+subprocess.run([sys.executable, '-I', pdf_tool, out, '1', '60', txt], capture_output=True)
 sys.stdout.reconfigure(encoding='utf-8')
 print('bytes', v.get('n'), '->', out)
 if os.path.exists(txt):

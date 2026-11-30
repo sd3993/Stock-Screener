@@ -1,5 +1,5 @@
 """The holdings. The sheet's Holdings tab is always the latest; Kite is fetched only when the user asks (sources/kite.md).
---from-sheet PATH writes the sheet's holdings (rows with Qty > 0, exchange from the Google code) to PATH in holdings.csv's
+--from-sheet PATH writes the sheet's holdings (rows with Qty > 0) to PATH in holdings.csv's
   format, reading nothing from Kite; the sheet unreadable: prints "SHEET NOT READ", writes nothing, exits 2.
 Without it: pulls holdings through the official Kite CLI (read-only: sources/kite.md) and writes the same data to two copies:
   - data/kite/: holdings_<YYYY-MM-DD_HHMM>.json (the CLI's answer as is) and holdings.csv (the latest, one row per stock);
@@ -30,7 +30,8 @@ OLD_STAMP = 'T1:U1'     # old home of the stamp (label, value); read as a fallba
 STAMP_RE = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}')
 OUT = os.path.join('data', 'kite')
 LATEST = os.path.join(OUT, 'holdings.csv')
-FIELDS = ['sym', 'exchange', 'isin', 'name', 'qty', 'avg_cost', 'last_price', 'google_code', 'screener_url', 'fetched_at']
+MARKET = os.path.join('data', 'market')   # NSE's equity lists (EQUITY_L_<date>.csv, SME_EQUITY_L_<date>.csv)
+FIELDS = ['sym', 'isin', 'name', 'qty', 'avg_cost', 'last_price', 'google_code', 'screener_url', 'fetched_at']
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
 
@@ -106,7 +107,7 @@ def from_sheet(path):
         if not r['Z'] or r['C'] in ('', 0):
             continue  # empty or sold row
         code = str(r['N'])
-        out.append({'sym': r['Z'], 'exchange': 'BSE' if code.startswith('BOM:') else 'NSE', 'isin': r['V'],
+        out.append({'sym': r['Z'], 'isin': r['V'],
                     'name': r['B'], 'qty': r['C'], 'avg_cost': r['D'], 'last_price': r['P'],
                     'google_code': code, 'screener_url': r['O'], 'fetched_at': sstamp})
     if not out:
@@ -136,41 +137,50 @@ def cached_name(sym):
         return ''
 
 
-def identity(h, known):
-    """(name, google code, screener url) for one Kite holding."""
-    sym = h['tradingsymbol']
+def nse_listed():
+    """ISIN -> (NSE symbol, name) from the newest saved NSE mainboard and SME equity lists in data/market/."""
+    out = {}
+    for pat in ('EQUITY_L_', 'SME_EQUITY_L_'):
+        files = sorted(f for f in os.listdir(MARKET) if f.startswith(pat) and f.endswith('.csv'))
+        if not files:
+            continue
+        with open(os.path.join(MARKET, files[-1]), encoding='utf-8-sig') as f:
+            for r in csv.DictReader(f):
+                r = {k.strip().replace('_', ' '): (v or '').strip() for k, v in r.items() if k}
+                if r.get('ISIN NUMBER') and r.get('SYMBOL'):
+                    out.setdefault(r['ISIN NUMBER'], (r['SYMBOL'], r.get('NAME OF COMPANY', '')))
+    return out
+
+
+def identity(h, known, held, listed):
+    """(sym, name, google code, screener url) for one Kite holding, without calling Kite: the Holdings tab's row with the
+    same ISIN first; else the NSE symbol when the ISIN is in NSE's equity lists, else the BSE code (a BSE instrument_token
+    is the scrip code shifted left 8 bits); name, code and URL from the Data tab, screener's cache or NSE's list."""
+    isin = h.get('isin') or ''
+    r = held.get(isin) if isin else None
+    if r and r['Z'] and r['N'] and r['O'] and r['B']:
+        return str(r['Z']), r['B'], r['N'], r['O']
+    nsym, lname = listed.get(isin, ('', ''))
+    sym = nsym or str(int(h['instrument_token']) >> 8)
     g, u, n = known.get(sym, ('', '', ''))
-    if g and u and n:
-        return n, g, u
-    nse, kname = h.get('exchange') == 'NSE', ''
-    ans, _ = kite('market', 'resolve', f'NSE:{sym}', '--exchange', 'NSE', '--limit', '0')
-    time.sleep(0.15)  # Kite REST limit 10/s
-    for m in (ans or {}).get('matches', []):
-        if m.get('tradingsymbol') == sym and m.get('exchange') == 'NSE':
-            nse, kname = True, m.get('name') or ''
-    if nse:
-        g, u = g or f'NSE:{sym}', u or f'https://www.screener.in/company/{sym}/consolidated/'
-    else:  # BSE-only: a BSE instrument_token is the BSE scrip code shifted left 8 bits
-        code = int(h['instrument_token']) >> 8
-        if not (n or cached_name(sym)):
-            ans, _ = kite('market', 'resolve', f'BSE:{sym}', '--exchange', 'BSE', '--limit', '0')
-            time.sleep(0.15)
-            kname = next((m.get('name') or '' for m in (ans or {}).get('matches', []) if m.get('tradingsymbol') == sym), '')
-        g, u = g or f'BOM:{code}', u or f'https://www.screener.in/company/{code}/consolidated/'
-    return n or cached_name(sym) or kname.title(), g, u
+    g = g or (f'NSE:{sym}' if nsym else f'BOM:{sym}')
+    u = u or f'https://www.screener.in/company/{sym}/consolidated/'
+    return sym, n or cached_name(sym) or lname or h['tradingsymbol'], g, u
 
 
 # ---------- sheet sync ----------
 def fill_identity(rows, data):
-    """Name, Google code and screener URL for each row (Data tab first, else Kite and the screener cache)."""
+    """Ticker, name, Google code and screener URL for each row (identity()); no Kite call."""
     by_sym = {h['tradingsymbol']: h for h in data}
     try:
         known = data_tab()
+        held = {r['V']: r for r in read_tab()[0].values() if r['V']}
     except SheetError:
-        known = {}
+        known, held = {}, {}
+    listed = nse_listed()
     for row in rows:
-        name, g, u = identity(by_sym[row['sym']], known)
-        row.update(name=name, google_code=g, screener_url=u)
+        sym, name, g, u = identity(by_sym[row['sym']], known, held, listed)
+        row.update(sym=sym, name=name, google_code=g, screener_url=u)
 
 
 def sync_sheet(rows, stamp):
@@ -259,7 +269,7 @@ def main():
                  'mtf': (h.get('mtf') or {}).get('quantity') or 0}
         if any(parts.values()):  # never seen yet: check against Kite web once, then record the rule in sources/kite.md
             odd.append(f'{h["tradingsymbol"]} {parts}')
-        rows.append({'sym': h['tradingsymbol'], 'exchange': h.get('exchange'), 'isin': h.get('isin'), 'name': '',
+        rows.append({'sym': h['tradingsymbol'], 'isin': h.get('isin'), 'name': '',
                      'qty': h['quantity'] + sum(parts.values()), 'avg_cost': h.get('average_price'),
                      'last_price': h.get('last_price'), 'google_code': '', 'screener_url': '', 'fetched_at': stamp})
     fill_identity(rows, data)

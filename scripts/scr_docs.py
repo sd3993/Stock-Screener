@@ -97,7 +97,8 @@ def get(sym, idx, url, quarter, fname, typ, period, filed, source, ident, text=F
     txt = None
     if text and dest.lower().endswith('.pdf') and not dup:
         txt = rel.replace('\\', '/') + '.txt'
-        subprocess.run([sys.executable, 'scripts/pdf_text.py', dest, '1', '9999', dest + '.txt'], capture_output=True)
+        pdf_tool = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'pdf', 'pdf_text.py')
+        subprocess.run([sys.executable, pdf_tool, dest, '1', '9999', dest + '.txt'], capture_output=True)
     idx['files'].append({'file': rel.replace('\\', '/'), 'quarter': quarter, 'type': typ, 'period': period,
                          'filed_date': str(filed), 'source': source, 'id': ident, 'source_url': url, 'sha256': sha,
                          'text_file': txt, 'scanned': None})

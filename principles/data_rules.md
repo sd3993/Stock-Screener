@@ -17,7 +17,7 @@ Which sources count and how to treat them. What each source offers, how to reach
   - a SAST per-person annexure;
   - a figure that needs the exchange's XBRL.
 
-  Say what was missing and why in the company's `index.json` (`missing` and `fetched_direct`) and in `/workflow/fetch_learnings.md`. NSE first for a company listed there, since its feeds and archives work from scripts. BSE (in a browser; `bse_fetch.py`, `/sources/exchanges.md`) for BSE-only companies, or when NSE lacks the document or it's unreadable there. Record which exchange each file came from.
+  Say what was missing and why in the company's `index.json` (`missing` and `fetched_direct`) and in `/workflow/fetch_learnings.md`. NSE first for a company listed there, since its feeds and archives work from scripts. BSE (`bse_fetch.py fetch`, `/sources/exchanges.md`; browser fallback only if CLI fails) for BSE-only companies, or when NSE lacks the document or it's unreadable there. Record which exchange each file came from.
 - **Which document:** take every document from the exchange filing, not the company website or a third party. Use those only when the exchange has no copy (or the filing itself links to it), say so, and note it in unknowns. screener's transcript list sometimes points to the company website: look for the exchange copy first. Rank by assurance:
   - audited annual figures;
   - limited-reviewed quarterly/half-year figures;
@@ -30,7 +30,7 @@ Which sources count and how to treat them. What each source offers, how to reach
 ## Calls and caching
 - **Every answer is saved:** screener answers in `data/companies/<SYM>/scr/` (market-wide ones in the run folder or `data/market/`), written by `scr_company.py` and `scr_tool.py`.
 - Read the cache before calling. Call again only when the data may have changed since (new results, shareholding or filings since the fetch date) or when a doubt needs a fresh copy.
-- Downloads from document links (exchange PDFs) are free. When curl or WebFetch fails on a site, open it in the browser pane (a PDF there is saved through the base64 route in `/sources/exchanges.md`). A site that fails may only be down or unreachable for a while: retry it later before treating it as inaccessible, and date any access note.
+- Downloads from document links (exchange PDFs) are free. Follow the global external website access order; when a browser fallback is needed for a PDF, save it through the base64 route in `/sources/exchanges.md`. A site that fails may only be down or unreachable for a while: retry it later before treating it as inaccessible, and date any access note.
 
 ## Storing company data (`data/companies/<SYM>/`)
 - One folder per company holds everything about it, whatever the source (layout: `/workflow/WORKFLOW.md`).
