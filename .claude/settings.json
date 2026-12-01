@@ -7,13 +7,7 @@
       "PowerShell(python scripts/*)",
       "PowerShell(python -I scripts/*)",
       "PowerShell(python -I scripts\\*)",
-      "PowerShell(curl.exe -s -m 60 -o *)",
-      "PowerShell(python -I ~/.common-ai/tools/*)",
-      "PowerShell(python -I $env:USERPROFILE\\.common-ai\\tools\\*)",
-      "PowerShell(python -I \"$env:USERPROFILE\\.common-ai\\tools\\*)",
-      "PowerShell(kite --json *)",
-      "PowerShell(cmd /c python -I scripts\\*)",
-      "PowerShell(cmd /c python -I %USERPROFILE%\\.common-ai\\tools\\*)"
+      "PowerShell(curl.exe -s -m 60 -o *)"
     ]
   }
 }
