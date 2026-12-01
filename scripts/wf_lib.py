@@ -2,7 +2,7 @@
 # Atomic writes (temp file, then rename), the screener cache (data/companies/<SYM>/scr/<name>.json), industry labels,
 # quarter and period names (YYYY-MM, the month a quarter ends: 2026-09 = Jul-Sep 2026, whatever a company's own
 # year-end; a period of another length adds its months: 2026-03_12m, 2026-09_6m; built and parsed only here), each
-# company's year-ends from its statements, and the sheet through
+# company's year-ends from its statements, live prices from Kite (the read-only wrapper), and the sheet through
 # google_sheets.py (imported only when the sheet is used, so the rest stays standard library only).
 import calendar, csv, datetime as dt, io, json, os, re, sys
 
@@ -66,7 +66,9 @@ def add_years(d, n):
 
 
 def parse_period(lbl):
-    """'Mar 2015' / 'Mar 2015 15m' / 'Mar 2023 (S) 2m' / '31-MAR-2026' -> (date, months)."""
+    """'Mar 2015' / 'Mar 2015 15m' / 'Mar 2023 (S) 2m' / '31-MAR-2026' / '2026-03-31' -> (date, months)."""
+    if len(lbl) == 10 and lbl[4] == '-' and lbl[:4].isdigit():  # ISO date (exchange items)
+        return month_end(int(lbl[:4]), int(lbl[5:7])), 12
     p = [x for x in lbl.replace('-', ' ').split() if x != '(S)']
     if len(p) >= 3 and p[0].isdigit():  # 31 MAR 2026
         return month_end(int(p[2]), MON_NUM[p[1].title()]), 12
@@ -218,6 +220,115 @@ def read_json(path):
         return json.load(fh)
 
 
+# ---------- live prices from Kite ----------
+KITE_WRAPPER = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'zerodha', 'kite_wrapper.py')
+KITE_INSTR = os.path.join('data', 'kite', 'equity_instruments.json')
+KITE_EQ_SUFFIXES = ('', '-BE', '-SM', '-ST', '-BZ')  # NSE equity series Kite marks in the tradingsymbol (EQ has none)
+KITE_RETRY_WAITS = (30, 120)
+
+
+def kite_call(*args, timeout=300):
+    """(answer, None) or (None, error text) from the read-only Kite wrapper (`--json` added); KITE_EXE runs that exe."""
+    import subprocess
+    cmd = [os.environ['KITE_EXE']] if os.environ.get('KITE_EXE') else [sys.executable, KITE_WRAPPER]
+    try:
+        r = subprocess.run([*cmd, '--json', *args], capture_output=True, text=True, encoding='utf-8', timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, f'{type(e).__name__}: {e}'[:300]
+    try:
+        out = json.loads(r.stdout) if r.stdout.strip() else None
+    except ValueError:
+        out = None
+    if isinstance(out, dict) and out.get('ok') is False:
+        return None, json.dumps(out.get('error'), ensure_ascii=False)[:300]
+    if r.returncode != 0:
+        return None, (r.stderr or r.stdout or f'exit {r.returncode}').strip()[-300:]
+    return out, None
+
+
+def kite_instruments():
+    """({'date', 'nse': [NSE equity tradingsymbols], 'bse': {BSE code: tradingsymbol}}, warning or None), from Kite's
+    instrument list, saved as data/kite/equity_instruments.json and refreshed once a day (series change: EQ <-> BE);
+    a failed refresh keeps the saved copy and says so."""
+    today = dt.date.today().isoformat()
+    old = None
+    try:
+        old = read_json(KITE_INSTR) if os.path.exists(KITE_INSTR) else None
+    except ValueError:
+        pass
+    if old and old.get('date') == today:
+        return old, None
+    tmp = KITE_INSTR + '.download'
+    os.makedirs(os.path.dirname(KITE_INSTR), exist_ok=True)
+    _, err = kite_call('market', 'instruments', '--out', tmp)
+    try:
+        with open(tmp, encoding='utf-8') as fh:
+            d = json.load(fh)
+        m = {'date': today,
+             'nse': sorted(x['tradingsymbol'] for x in d if x.get('exchange') == 'NSE' and x.get('instrument_type') == 'EQ'),
+             'bse': {str(int(x['instrument_token']) >> 8): x['tradingsymbol'] for x in d
+                     if x.get('exchange') == 'BSE' and x.get('instrument_type') == 'EQ'}}
+        if len(m['nse']) < 1000 or len(m['bse']) < 1000:
+            raise ValueError(f"only {len(m['nse'])} NSE and {len(m['bse'])} BSE equities")
+        write_json(KITE_INSTR, m)
+        return m, None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return old, f"Kite instrument list not refreshed ({err or e}); " + (f"using the copy of {old['date']}" if old else 'no saved copy')
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def kite_key(sym, inst, bse_code=None):
+    """Kite's quote key for a company: NSE:<symbol><series suffix> for an NSE symbol Kite lists (EQ first, then -BE,
+    -SM, -ST, -BZ), else BSE:<tradingsymbol> for its BSE code (a BSE-only company's sym, or bse_code); None if neither."""
+    s = str(sym)
+    if not s.isdigit():
+        nse = inst.get('_nse_set') or set(inst.get('nse') or ())
+        for x in KITE_EQ_SUFFIXES:
+            if s + x in nse:
+                return f'NSE:{s}{x}'
+    code = s if s.isdigit() else (str(bse_code) if bse_code else None)
+    t = (inst.get('bse') or {}).get(code) if code else None
+    return f'BSE:{t}' if t else None
+
+
+def kite_prices(syms, bse_codes=None):
+    """Kite's last traded price per company in one batch: ({sym: {'price', 'key'}}, [warnings]). A company Kite doesn't
+    list, or a failed call (asked again after 30 s and 120 s), is left out and named in the warnings."""
+    import time
+    inst, w = kite_instruments()
+    warns = [w] if w else []
+    if not inst:
+        return {}, warns + ['no Kite instrument list: no Kite prices']
+    inst = dict(inst, _nse_set=set(inst.get('nse') or ()))
+    keys = {s: kite_key(s, inst, (bse_codes or {}).get(s)) for s in syms}
+    miss = [s for s, k in keys.items() if not k]
+    if miss:
+        warns.append('not listed on Kite: ' + ', '.join(miss))
+    want = sorted({k for k in keys.values() if k})
+    got = {}
+    for i in range(0, len(want), 500):
+        part = want[i:i + 500]
+        for wait in (0,) + KITE_RETRY_WAITS:
+            time.sleep(wait)
+            ans, err = kite_call('market', 'ltp', *part)
+            if isinstance(ans, dict):
+                got.update(ans)
+                break
+        else:
+            warns.append(f'Kite LTP failed after {len(KITE_RETRY_WAITS)} retries ({err})')
+        time.sleep(1)
+    out = {}
+    for s, k in keys.items():
+        p = fnum((got.get(k) or {}).get('last_price')) if k else None
+        if p:
+            out[s] = {'price': p, 'key': k}
+        elif k and got:
+            warns.append(f'{s}: no Kite price for {k}')
+    return out, warns
+
+
 # ---------- the screener cache ----------
 def scr_path(sym, name):
     return os.path.join(COMPANIES_DIR, sym, 'scr', name + '.json')
@@ -226,6 +337,134 @@ def scr_path(sym, name):
 def scr(sym, name):
     """The `data` of a cached screener answer, or None."""
     return load(scr_path(sym, name))
+
+
+# ---------- exchange items (exch_company.py; row layouts: the global NSE/BSE tools' --help) ----------
+def exch_path(sym, exchange, item):
+    return os.path.join(COMPANIES_DIR, sym, exchange, item + '.json')
+
+
+EXCH_DATE = {'announcements': 'date', 'actions': 'ex_date', 'results': 'period_end', 'annual_reports': 'year_end',
+             'shp': 'quarter_end'}
+
+
+def exch_module():
+    """The global exchange module (row layouts, trade matching, the NSE/BSE comparison)."""
+    p = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'exchange')
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    import exch_items
+    return exch_items
+
+
+def exch(sym, item):
+    """Rows of an exchange item, the same layout whichever exchange it came from, newest first, or None when not saved.
+    insider: every NSE row (with BSE's declared identity fields where the trade pairs) plus each BSE trade NSE lacks
+    (pairing: the exchange module's match_insider; identical trades stay separate, spelling variants pair).
+    shp and pledge: per quarter (pledge: per source and date) the copy filed or revised last, from either exchange (each
+    row keeps its 'exchange'): BSE often holds a revision NSE's list lacks.
+    Every other item: NSE's rows when it has any, else BSE's (a company listed only on BSE,
+    or one whose NSE feed is still empty after moving from BSE); for dated items (EXCH_DATE) BSE's rows from before NSE's
+    first one are added (NSE's history starts late for a company that moved from BSE)."""
+    files = [(ex, load(exch_path(sym, ex, item))) for ex in ('nse', 'bse')]
+    files = [(ex, f) for ex, f in files if f is not None and 'rows' in f]
+    if not files:
+        return None
+    if item in ('shp', 'pledge') and len(files) == 2:
+        # per quarter the latest filing of the two exchanges' copies: BSE often holds a revised shareholding pattern
+        # that NSE's list still shows as the original (ADVAIT, RAMRAT, SPMLINFRA, HINDZINC: 6 of 8 differences)
+        key = (lambda r: r.get('quarter_end')) if item == 'shp' else (lambda r: (r.get('source'), r.get('as_of')))
+        when = lambda r: (max(str(r.get('revised') or ''), str(r.get('filed') or r.get('disclosed') or '')),
+                          bool(r.get('revised')) or r.get('status') == 'Revised')  # same day: the revision wins
+        best = {}
+        for ex, f in files:
+            for r in f['rows']:
+                if r.get('error'):
+                    continue
+                k = key(r)
+                if k not in best or when(r) > when(best[k]):
+                    best[k] = r
+        rows = list(best.values())
+        return sorted(rows, key=lambda r: str(r.get('quarter_end') or r.get('as_of') or ''), reverse=True)
+    if item != 'insider':
+        rows = next((f['rows'] for ex, f in files if f['rows']), files[0][1]['rows'])
+        k = EXCH_DATE.get(item)
+        if k and len(files) == 2 and files[0][1]['rows'] and files[1][1]['rows']:
+            # NSE's history can start late (a company that moved from BSE): BSE's rows from before NSE's first one
+            first = min((str(r.get(k)) for r in rows if r.get(k)), default=None)
+            if first:
+                rows = rows + [r for r in files[1][1]['rows'] if r.get(k) and str(r[k]) < first]
+        return rows
+    # every NSE row stays (two identical trades are two trades); a BSE row is added unless it pairs with an NSE row
+    # (the global exchange module's match_insider: same trade, the names equal or two spellings of one person); the
+    # paired NSE row takes BSE's declared identity (PAN, address, ...), which NSE's feeds lack
+    out = [dict(r) for r in files[0][1]['rows']]
+    if len(files) > 1:
+        X = exch_module()
+        pairs, _, b_only = X.match_insider(out, files[1][1]['rows'])
+        for ra, rb in pairs:
+            for k in ('pan', 'cin', 'din', 'address', 'phone'):
+                if not ra.get(k) and rb.get(k):
+                    ra[k] = rb[k]
+        out += b_only
+    return sorted(out, key=lambda r: (r.get('filed') or r.get('date') or ''), reverse=True)
+
+
+_exch_tools = {}
+
+
+def exch_download(url, dest):
+    """A file from either exchange through its global tool: bseindia.com/bsesme.com via bse_tool.download (AttachLive
+    fallback, file checks), NSE via nse_tool's session (written to a temp name, then renamed). Raises on failure."""
+    ex = 'bse' if re.search(r'bseindia\.com|bsesme\.com', url) else 'nse'
+    if ex not in _exch_tools:
+        p = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', ex)
+        if p not in sys.path:
+            sys.path.insert(0, p)
+        m = __import__(f'{ex}_tool')
+        _exch_tools[ex] = (m, m.get_session())
+    m, s = _exch_tools[ex]
+    os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+    if ex == 'bse':
+        m.download(url, dest, session=s)
+        return
+    try:
+        s.download(url, dest + '.part')
+        os.replace(dest + '.part', dest)
+    finally:
+        if os.path.exists(dest + '.part'):
+            os.remove(dest + '.part')
+
+
+SHP_SKIP_CTX = re.compile(r'MutualFund|Insurance|Institution|Bank|Alternative|Venture|Provident|NBFC|Depositor|Sovereign|'
+                          r'NonResidentIndians|ForeignPortfolio|^D_Details', re.I)
+
+
+def shp_holders(sym):
+    """(names, xbrl path or None, error or None): every promoter and promoter-group holder named in the company's latest
+    filed shareholding-pattern XBRL (the newest row of exch(sym, 'shp'), whichever exchange's copy that is; both use the
+    same taxonomy), skipping holders in institution categories (funds, insurers, banks, FPIs, NRIs, 'Details of' rows).
+    The XBRL is cached as data/companies/<SYM>/<nse|bse>/shp_<file name> and downloaded through that exchange's tool
+    when absent, so a filing is read once."""
+    rows = [r for r in (exch(sym, 'shp') or []) if r.get('xbrl') and not r.get('error')]
+    if not rows:
+        return [], None, 'no shp item saved (exch_company.py)'
+    x = rows[0]
+    ex = 'bse' if re.search(r'bseindia\.com|bsesme\.com', x['xbrl']) else 'nse'
+    p = os.path.join(COMPANIES_DIR, sym, ex, 'shp_' + re.sub(r'\W', '_', x['xbrl'].rsplit('/', 1)[-1]))
+    if not os.path.exists(p):
+        try:
+            exch_download(x['xbrl'], p)
+        except Exception as e:
+            return [], None, f'shareholding XBRL not downloaded ({type(e).__name__}): {x["xbrl"]}'
+    out = []
+    with open(p, encoding='utf-8', errors='replace') as fh:
+        xml = fh.read()
+    for c, n in re.findall(r'<(?:[\w-]+:)?NameOfTheShareholder[^>]*contextRef="([^"]+)"[^>]*>([^<]*)<', xml):
+        n = n.replace('&amp;', '&').strip()
+        if n and not SHP_SKIP_CTX.search(c) and n not in out:
+            out.append(n)
+    return out, p, None
 
 
 _labels = {}

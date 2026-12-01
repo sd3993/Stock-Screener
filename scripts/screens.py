@@ -2,6 +2,10 @@
 If screener.in can't be reached: sources/screener.md.
   python -I scripts/screens.py run [--only T3,B05,Q1B02] [--probe-only]   (logged in)
   python -I scripts/screens.py build        (universe.csv from the saved pages; also run by "run" after each query)
+  python -I scripts/screens.py columns [--set]   (logged in)
+columns: compares the account's column set (screener's /user/columns/ form) with workflow/screens.json "columns"; exit 0
+  when they match, 1 when they differ (both printed). --set writes screens.json's list as the page's Save columns does
+  and reads it back (exit 0 matched, 3 refused: a field screener doesn't know, more than 15 fields, or a mismatch after).
 run: the column probe, the query-field probes and groups, then every idea screen, whole-market band and extra sweep, each
   page saved straight to its file, and the universe rebuilt and checked after each query. Screens use the shared
   screener login per the global Screener standard; no JSON on the command line, so any shell works.
@@ -18,7 +22,7 @@ Every query: limit 200, min_market_cap 0, exclude_flagged false, sorted by Marke
   desc pages 1..max(1, floor(T/200)), then asc page 1 when T > 200 and T isn't a multiple of 200 (sources/screener.md).
   A band under 200 rows is complete on its one page and is not merged (merging only saved calls when paging by hand).
 Resumable: saved pages, probes and _groups.json are reused (delete _groups.json to redo the grouping). A page is saved
-  only when screener answered ok and not partial (temp file, then rename). A failed call waits 60 s and retries twice,
+  only when screener answered ok and not partial (temp file, then rename). A failed call is retried after 60, 180 and 600 s,
   then the script stops with the reason (exit 2), keeping every saved page. It stops (exit 3) when a column in
   screens.json is missing from the account's column set (named), or when the universe check finds that a query's
   saved rows don't add up to its total; the "columns never returned" warning counts only after the last query.
@@ -33,7 +37,9 @@ import scr_tool
 import wf_lib as W
 from config import run_dir
 
-LIMIT, WAIT, RETRIES = 200, 60, 2
+LIMIT = 200
+WAITS = (60, 180, 600)  # a failed page waits these (rate limit, dropped connection) before the script stops
+RETRIES = len(WAITS)
 SORT = 'Market Capitalization'
 ANY = '> -9999999'  # a condition every non-empty value meets: names the field so it comes back
 
@@ -58,15 +64,15 @@ def valid(path):
 
 
 async def fetch(path, args, log):
-    """A saved page, or one fetched now (ok answers only), with WAIT s and RETRIES retries on failure."""
+    """A saved page, or one fetched now (ok answers only), retried after each of WAITS on failure."""
     env = valid(path)
     if env:
         return env['data'], False
     last = ''
     for attempt in range(RETRIES + 1):
         if attempt:
-            log(f'  retry {attempt}/{RETRIES} in {WAIT} s: {last}')
-            await asyncio.sleep(WAIT)
+            log(f'  retry {attempt}/{RETRIES} in {WAITS[attempt - 1]} s: {last}')
+            await asyncio.sleep(WAITS[attempt - 1])
         try:
             env, ok, status = await scr_tool.call('screen_stocks', args)
         except Exception as e:  # dropped connection, 429 raised by the client
@@ -255,6 +261,50 @@ async def cmd_run(a):
     return 0
 
 
+COLS_PATH = '/user/columns/'
+
+
+async def read_columns(client):
+    """The account's column set (screener's own field names, in display order), the form's token, the known names."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(await client.get_html(COLS_PATH), 'lxml')
+    form = next(f for f in soup.find_all('form') if f.find('input', attrs={'name': 'data'}))
+    cur = [x for x in (form.find('input', attrs={'name': 'data'}).get('value') or '').split(',') if x]
+    known = {c.get('value') for c in form.find_all('input', attrs={'type': 'checkbox'})}
+    return cur, form.find('input', attrs={'name': 'csrfmiddlewaretoken'}).get('value'), known
+
+
+async def write_columns(client, token, cols):
+    """Posts the column set as the page's own form does (Save columns)."""
+    url = 'https://www.screener.in' + COLS_PATH
+    r = await client._client.post(url, data={'csrfmiddlewaretoken': token, 'data': ','.join(cols)}, headers={'Referer': url})
+    if getattr(r, 'status_code', 200) >= 400:
+        raise Stop(f'screener refused the column set: HTTP {r.status_code}')
+
+
+async def cmd_columns(a):
+    scr_tool.prepare(True)
+    from screener_mcp.client import get_client
+    client = await get_client()
+    want = W.read_json(os.path.join('workflow', 'screens.json'))['columns']
+    cur, token, known = await read_columns(client)
+    if cur == want:
+        print(f'column set matches screens.json ({len(cur)} fields)')
+        return 0
+    print(f'account: {cur}\nscreens.json: {want}')
+    if not a.set:
+        return 1
+    unknown = [c for c in want if c not in known]
+    if unknown or len(want) > 15:
+        why = ([f'unknown fields {", ".join(unknown)}'] if unknown else []) + (['more than 15 fields (free accounts keep 15)'] if len(want) > 15 else [])
+        print('not set: ' + '; '.join(why))
+        return 3
+    await write_columns(client, token, want)
+    after, _, _ = await read_columns(client)
+    print('column set written and read back: ' + ('matches screens.json' if after == want else f'MISMATCH: {after}'))
+    return 0 if after == want else 3
+
+
 def cmd_build(a):
     warn, summ = build()
     for w in warn:
@@ -270,7 +320,12 @@ def main():
     p.add_argument('--only', help='comma-separated query IDs (T3,B05,Q1B02)')
     p.add_argument('--probe-only', action='store_true', help='stop after the column probe, query-field probes and groups')
     sp.add_parser('build', help='universe.csv from the saved pages', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('columns', help="the account's column set against screens.json (logged in)", description=__doc__,
+                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--set', action='store_true', help="write screens.json's columns to the account and read them back")
     a = ap.parse_args()
+    if a.cmd == 'columns':
+        return asyncio.run(cmd_columns(a))
     return asyncio.run(cmd_run(a)) if a.cmd == 'run' else cmd_build(a)
 
 

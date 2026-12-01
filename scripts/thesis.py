@@ -43,8 +43,8 @@ Companies whose thesis has status reject are skipped (not checked, no rows; the 
 Inputs: the thesis (config.thesis_path: sym, run, analysed_on, results_used, status, watch, stage, sector, basis, markers
   [{id, level, on, text, metric, op, threshold, event, due, by, check, source, sector_marker_id}]); <run>/sectors.json
   (sector marker states); data/companies/<SYM>/scr/ (quarterly, profit_loss, cash_flow, balance_sheet, ratios on the
-  thesis's basis: consolidated = <name>.json, standalone = <name>_standalone.json; shareholding, shp_history,
-  pledge_nse, announcements, corporate_actions); facts.json `marker_inputs` {marker id: {value, unit, period, document,
+  thesis's basis: consolidated = <name>.json, standalone = <name>_standalone.json; shareholding); the exchange items (nse/ or
+  bse/: shp, pledge, announcements, actions; wf_lib.exch); facts.json `marker_inputs` {marker id: {value, unit, period, document,
   page, met}} (a filed figure read by S10; it takes precedence over the computed one).
 Supported metrics (check "script"; % metrics in percent, "near" within 2 points for them):
   sales_yoy_q, pat_yoy_q   newest declared quarter vs the same quarter a year earlier (%; blank when the base <= 0)
@@ -53,8 +53,8 @@ Supported metrics (check "script"; % metrics in percent, "near" within 2 points 
   eps_ttm                  EPS of the last 4 quarters (not comparable, so no-data, when a split, bonus or consolidation
                            went ex inside those quarters or since the analysis: use pat_* then)
   sales_qoq_streak         consecutive latest quarters with sales above the quarter before (negative: falling)
-  promoter_pct, promoter_chg_2q   promoters' % newest (shp_history if newer); newest minus two quarters earlier (points)
-  pledge_pct               pledged % of promoter holding, newest (shp_history, else pledge_nse)
+  promoter_pct, promoter_chg_2q   promoters' % newest (the exchange shp item if newer); newest minus two quarters earlier (points)
+  pledge_pct               pledged % of promoter holding, newest of the filed pattern and NSE's pledge disclosures
   inst_pct_chg_4q          FIIs + DIIs newest minus 4 quarters earlier (points; as sectors.py stage)
   cfo_pat_3y               cash from operations / net profit, last 3 fiscal years (ratio)
   net_debt_equity          (borrowings - cash) / (equity capital + reserves), latest balance sheet; cash from facts.json
@@ -136,14 +136,14 @@ def pct_change(a, b):
 
 
 def corp_split_since(sym, since):
-    ca = W.scr(sym, 'corporate_actions') or {}
-    for r in ca.get('rows') or []:
+    for r in W.exch(sym, 'actions') or []:
         try:
-            d = dt.datetime.strptime(r.get('exDate', ''), '%d-%b-%Y').date()
+            d = dt.date.fromisoformat(r.get('ex_date') or '')
         except ValueError:
             continue
-        if d >= since and SPLIT.search(r.get('subject') or ''):
-            return f"{(r.get('subject') or '').strip()} ex {d}"
+        text = ' '.join(dict.fromkeys(str(r.get(k) or '') for k in ('purpose', 'details')))  # NSE repeats purpose as details
+        if d >= since and SPLIT.search(text):
+            return f"{text.strip()} ex {d}"
     return None
 
 
@@ -199,26 +199,26 @@ def compute(metric, c, thesis, facts, rq):
     if metric in ('promoter_pct', 'promoter_chg_2q'):
         rows, qs = shp_rows(sym)
         prom = rows.get('Promoters') or []
-        hist = (W.scr(sym, 'shp_history') or {}).get('rows') or []
+        hist = [r for r in (W.exch(sym, 'shp') or []) if not r.get('error')]
         h_new = hist[0] if hist else None
         newest_scr = W.parse_period(qs[-1])[0] if qs else None
         if metric == 'promoter_pct':
             try:
                 hd = W.parse_period(h_new['quarter_end'])[0] if h_new else None
-            except (KeyError, ValueError):
+            except (KeyError, ValueError, TypeError):
                 hd = None
             if hd and h_new.get('promoter_pct') is not None and (newest_scr is None or hd > newest_scr):
-                return h_new['promoter_pct'], f'scr/shp_history.json {h_new["quarter_end"]}', ''
+                return h_new['promoter_pct'], f'{h_new.get("exchange", "exchange")} shp {h_new["quarter_end"]}', ''
             return (prom[-1] if prom else None), f'scr/shareholding.json {qs[-1] if qs else ""}', ''
         return ((prom[-1] - prom[-3]) if len(prom) >= 3 and None not in (prom[-1], prom[-3]) else None), 'scr/shareholding.json', ''
     if metric == 'pledge_pct':
-        hist = (W.scr(sym, 'shp_history') or {}).get('rows') or []
-        if hist and hist[0].get('pledged_pct_of_promoter') is not None:
-            return hist[0]['pledged_pct_of_promoter'], f'scr/shp_history.json {hist[0].get("quarter_end")}', ''
-        pn = (W.scr(sym, 'pledge_nse') or {}).get('rows') or []
-        if pn and W.fnum(pn[0].get('percPromoterShares')) is not None:
-            return W.fnum(pn[0]['percPromoterShares']), f'scr/pledge_nse.json {pn[0].get("shp")}', ''
-        return None, 'scr/shp_history.json', 'no pledge figure saved'
+        # the newest promoter pledge among the filed pattern and NSE's pledge disclosures (never the depository count)
+        rows = [r for r in (W.exch(sym, 'pledge') or []) if r.get('source') in ('filed_shp', 'nse_pledge_disclosures')
+                and r.get('pledged_pct_of_promoter') is not None and not r.get('error')]
+        if rows:
+            r = max(rows, key=lambda r: (r.get('as_of') or '', r['source'] == 'filed_shp'))
+            return r['pledged_pct_of_promoter'], f'pledge {r["source"]} {r.get("as_of")}', ''
+        return None, 'exchange pledge', 'no pledge figure saved'
     if metric == 'inst_pct_chg_4q':
         return SC.inst_chg(sym, rq), 'scr/shareholding.json', ''
     if metric == 'cfo_pat_3y':
@@ -397,15 +397,15 @@ def check_company(sym, run, today, sectors):
     except ValueError:
         since = dt.date.today() - dt.timedelta(days=365)
         reasons['verify'].append('analysed_on missing: integrity scan over the last 12 months')
-    ann = W.scr(sym, 'announcements')
+    ann = W.exch(sym, 'announcements')
     if ann is None:
-        reasons['verify'].append('no announcements.json: integrity scan not done')
-    for x in (ann or {}).get('announcements') or []:
+        reasons['verify'].append('no exchange announcements saved: integrity scan not done')
+    for x in ann or []:
         try:
-            d = dt.datetime.strptime(x.get('date', '')[:11], '%d-%b-%Y').date()
+            d = dt.date.fromisoformat(x.get('date') or '')
         except ValueError:
             continue
-        text = ' '.join(str(x.get(k) or '') for k in ('headline', 'category', 'nse_category'))
+        text = ' '.join(str(x.get(k) or '') for k in ('headline', 'subject', 'category', 'exchange_category', 'subcategory'))
         if d > since and INTEGRITY.search(text):
             reasons['integrity review'].append(f"{d}: {x.get('headline', '')[:150]}")
     act = next((k for k in ('integrity review', 're-analyse', 'verify') if reasons[k]), 'hold')

@@ -3,8 +3,12 @@ google_sheets.py (RAW values), reads every written cell back and compares it. La
   python -I scripts/sheet_write.py listing SYM... [--hold SYM...] [--watch SYM...] [--dry-run]   (S12, workflow/s12_listing.md)
   python -I scripts/sheet_write.py allocation [--dry-run]                         (S14, workflow/s13_allocation.md)
 listing inputs: each company's agreed analysis (thesis.py's agreed(): the highest recheck<N>.json in its newest
-  runs/companies/<SYM>/<YYYY-MM>/ folder), its scr/overview.json (stored price, name, NSE/BSE code; run scr_company.py
-  --only overview first), the run quarter, runs/verdict_history.csv. --hold SYM: an S9 "hold": only a verdict-history
+  runs/companies/<SYM>/<YYYY-MM>/ folder), its scr/overview.json (name, NSE/BSE code; run scr_company.py --only overview
+  first), the run quarter, runs/verdict_history.csv. Stored price (H): Kite's last traded price, one batch call for every
+  company in the call (wf_lib.kite_prices: the NSE symbol with Kite's series suffix, else the BSE code; Kite's equity list
+  saved once a day in data/kite/equity_instruments.json; a failed call asked again after 30 s and 120 s); a company with
+  no Kite price takes screener's current price from its overview. Each company's line names the price and its source;
+  Kite's misses print as "KITE: ...". --hold SYM: an S9 "hold": only a verdict-history
   row ("markers held, results <run quarter>"), copied from the company's last row.
 listing writes, per company: its Data row (found by ticker in A2:A300, else the first empty row; none: "NO FREE ROW",
   that company skipped, exit 3) in A:T, X:AC, BB, BC and BF:BI (columns in DATA in the script; never U, V, which are S14's):
@@ -25,7 +29,7 @@ listing writes, per company: its Data row (found by ticker in A2:A300, else the 
   runs/companies/<SYM>/<YYYY-MM>/watch.json from the newest quarter folder holding one (written by gate_merge.py or
   sectors.py themes). An agreed analysis (recheck<N>.json) in that folder or a later one wins: the watch is skipped,
   printed. No watch.json: exit 1, nothing written. Its Data row (found or placed as above): A:D the identity, E sector,
-  F results_used, G analysed_on, H the stored price, K "Watch", Q waiting_for plus " (by <due>)" when due is set, R
+  F results_used, G analysed_on, H the stored price (as above), K "Watch", Q waiting_for plus " (by <due>)" when due is set, R
   evidence_so_far, S next_check, AA "Analysis pending: price watch, buy below Rs <buy_below>", "Analysis pending:
   growth watch, <CAGR without the drag>% without the drag" or "Analysis pending: theme watch (<theme name>)", AC the watch.json path, every other written column blank (a stale analysis value is
   cleared). Its verdict-history row: verdict "watch (<kind> watch, analysis pending)", reason "first listing" when the
@@ -106,8 +110,8 @@ def num_or_blank(x):
     return '' if x is None else x
 
 
-def data_row(a, ov, run_q):
-    """The Data row's written cells {column: value} for one agreed analysis."""
+def data_row(a, ov, run_q, price=None):
+    """The Data row's written cells {column: value} for one agreed analysis; H is price (Kite's), else screener's."""
     w, x = a.get('watch') or {}, a.get('exit_call')
     st = str(a.get('status') or '')
     exitc = '' if not x else (f"Urgent: {x.get('event') or ''}, {x.get('event_date') or ''}" if x.get('urgent') is True
@@ -120,7 +124,7 @@ def data_row(a, ov, run_q):
         'A': a['sym'], 'B': f'NSE:{nse}' if nse else f'BOM:{bse}' if bse else f'NSE:{a["sym"]}',
         'C': f'https://www.screener.in/company/{code}/consolidated/', 'D': (ov or {}).get('name') or a.get('name') or '',
         'E': a.get('sector') or '', 'F': a.get('results_used') or '', 'G': a.get('analysed_on') or '',
-        'H': num_or_blank((ov or {}).get('current_price')), 'I': num_or_blank(a.get('eps_ttm_normalised')),
+        'H': num_or_blank(price if price is not None else (ov or {}).get('current_price')),'I': num_or_blank(a.get('eps_ttm_normalised')),
         'J': num_or_blank(a.get('eps_y1_base')),
         'K': st[:1].upper() + st[1:], 'L': a.get('visible_until') or '', 'M': num_or_blank(a.get('years')),
         'N': num_or_blank(a.get('eps_end_base')), 'O': num_or_blank(a.get('eps_end_bear')), 'P': num_or_blank(a.get('exit_pe')),
@@ -138,7 +142,7 @@ def money(x):
     return '' if v is None else f'{v:,.0f}' if v.is_integer() else f'{v:,.2f}'
 
 
-def watch_row(w, ov, run_q, path):
+def watch_row(w, ov, run_q, path, price=None):
     """The Data row's written cells for a watch.json (no analysis yet): identity, sector, results_used, analysed_on,
     stored price, K "Watch", Q:S from its watch, AA the pending note, AC its path; every other written column blank."""
     kind = w.get('kind') or ''
@@ -149,7 +153,7 @@ def watch_row(w, ov, run_q, path):
             else f"Analysis pending: theme watch ({(w.get('theme') or {}).get('name') or ''})")
     cells = data_row({'sym': w['sym'], 'name': w.get('name'), 'sector': w.get('sector'), 'results_used': w.get('results_used'),
                       'analysed_on': w.get('analysed_on'), 'status': 'watch', 'watch': w.get('watch') or {},
-                      'thesis': note, '_file': path}, ov, run_q)
+                      'thesis': note, '_file': path}, ov, run_q, price)
     cells['BB'] = ''  # data_row's "N" means "no re-rating evidence", an analysis's finding; a watch has none yet
     return cells
 
@@ -303,10 +307,19 @@ def cmd_listing(a):
         used = set(rows.values())
         free = [r for r in range(DATA_FIRST, DATA_LAST + 1) if r not in used]
         nofree = []
+        ovs = {s: W.scr(s, 'overview') for s in list(ana) + list(watches)}
+        kp, kwarn = W.kite_prices(list(ovs), {s: (o or {}).get('bse_code') for s, o in ovs.items()})
+        report += [f'KITE: {x}' for x in kwarn]
+
+        def price(s):
+            if s in kp:
+                return kp[s]['price'], f"Kite {kp[s]['key']}"
+            sp = W.fnum((ovs[s] or {}).get('current_price'))
+            return sp, ("screener's (no Kite price)" if sp is not None else 'none (no Kite or screener price)')
         for s, an in ana.items():
-            ov = W.scr(s, 'overview')
+            ov = ovs[s]
             if ov is None:
-                report.append(f'{s}: no scr/overview.json: stored price, name and code missing (run scr_company.py --only overview)')
+                report.append(f'{s}: no scr/overview.json: name and code missing (run scr_company.py --only overview)')
             r = rows.get(s)
             if r is None:
                 if not free:
@@ -314,17 +327,18 @@ def cmd_listing(a):
                     nofree.append(s)
                     continue
                 r = free.pop(0)
-            plans.append((s, row_ranges('Data', r, data_row(an, ov, rq))))
-            report.append(f'{s}: Data row {r}')
+            pv, src = price(s)
+            plans.append((s, row_ranges('Data', r, data_row(an, ov, rq, pv))))
+            report.append(f'{s}: Data row {r}, price {pv} from {src}')
             verdict = (f"{an.get('status')}, visible until {an.get('visible_until')} ({an.get('years')}y), "
                        f"{an.get('discovery_stage')}, non-negotiables {an.get('nonneg_overall')}")
             reason = str(an.get('what_changed') or '').strip() or 'first listing'   # refused above when an earlier row exists
             vh_rows.append({'date': today, 'quarter_folder': os.path.basename(os.path.normpath(run)), 'sym': s,
                             'results_used': an.get('results_used'), 'verdict': verdict, 'reason': reason})
         for s, (w, wp) in watches.items():  # a watch: its Data row and a verdict-history row; no flags, no pending row
-            ov = W.scr(s, 'overview')
+            ov = ovs[s]
             if ov is None:
-                report.append(f'{s}: no scr/overview.json: stored price, name and code missing (run scr_company.py --only overview)')
+                report.append(f'{s}: no scr/overview.json: name and code missing (run scr_company.py --only overview)')
             r = rows.get(s)
             if r is None:
                 if not free:
@@ -332,9 +346,10 @@ def cmd_listing(a):
                     nofree.append(s)
                     continue
                 r = free.pop(0)
-            plans.append((s, row_ranges('Data', r, watch_row(w, ov, rq, wp))))
+            pv, src = price(s)
+            plans.append((s, row_ranges('Data', r, watch_row(w, ov, rq, wp, pv))))
             kind = w.get('kind') or ''
-            report.append(f'{s}: Data row {r} ({kind} watch from {wp})')
+            report.append(f'{s}: Data row {r} ({kind} watch from {wp}), price {pv} from {src}')
             vh_rows.append({'date': today, 'quarter_folder': os.path.basename(os.path.normpath(run)), 'sym': s,
                             'results_used': w.get('results_used'), 'verdict': f'watch ({kind} watch, analysis pending)',
                             'reason': f"{kind} watch from {w.get('source') or wp}" if any(x['sym'] == s for x in vh) else 'first listing'})

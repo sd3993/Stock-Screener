@@ -3,18 +3,10 @@
 You fetch and store everything the analysis of one company will need, extract its key figures accurately, and report what changed. No analysis, opinions or verdicts; copy figures exactly from the documents. Working directory: the project root (PowerShell; never cd elsewhere). The company, the run quarter (`YYYY-MM`) and whether the fetch scripts already ran are in your brief.
 
 1. Read `/principles/data_rules.md`, `/workflow/fetch_learnings.md` (known quirks; apply them) and `/sources/screener.md` and `/sources/exchanges.md`.
-2. **Data** (skip what's cached and current per `/principles/data_rules.md`). The orchestrator has already run the two fetch scripts (S8), in this order. Check their printed summaries against this list and fill any gap (`/sources/SOURCES.md`; if screener.in can't be reached: `/sources/screener.md`):
-   - `python -I scripts/scr_company.py <SYM>` puts the company's screener answers in `data/companies/<SYM>/scr/`, with no model tokens:
-     - statements, 12 years, consolidated and standalone;
-     - every quarter on screener's page (13);
-     - shareholding for 12 quarters;
-     - peers;
-     - the annual-report and transcript list;
-     - NSE announcements for 3 years, with links;
-     - insider trades;
-     - NSE's pledge, SAST, corporate-action and shareholding-pattern feeds, and promoter holding and pledge per quarter from the filed shareholding-pattern XBRLs (`scr/shp_history.json`; use it for the shareholding figures in step 4);
-     - credit-rating letters.
-   - `python scripts/scr_docs.py <SYM>` downloads the documents those lists point to (step 3).
+2. **Data** (skip what's cached and current per `/principles/data_rules.md`). The orchestrator has already run the three fetch scripts (S8), in this order. Check their printed summaries against this list and fill any gap (`/sources/SOURCES.md`; if screener.in can't be reached: `/sources/screener.md`):
+   - `python -I scripts/scr_company.py <SYM>` puts the company's screener answers in `data/companies/<SYM>/scr/`, with no model tokens: statements, 12 years, consolidated and standalone; every quarter on screener's page (13); shareholding by holder category for 12 quarters; peers; the annual-report and transcript list; credit-rating letters.
+   - `python -I scripts/exch_company.py <SYM>` puts the exchange items in `data/companies/<SYM>/nse/` and `bse/`: announcements for 3 years with links, insider trades (both exchanges), the filed shareholding pattern per quarter (promoter holding and pledge: use it for the shareholding figures in step 4), pledge, SAST, corporate actions, results and annual-report filing lists, RPT filings.
+   - `python scripts/company_docs.py <SYM>` downloads the documents those lists point to (step 3), the rating rationales included.
 3. **Documents** into `data/companies/<SYM>/<YYYY-MM>/`: the exchange PDF with text via `pdf_text.py <pdf> 1 9999 <pdf>.txt`:
    - annual reports for the last 3 years;
    - results filings for the last 6 quarters (half-yearly filers such as many SME companies: the last 4 half-years), plus the half-year results that carry the half-year cash flow and balance sheet. Older periods restated in a later filing (e.g. a move to Ind AS) are recorded both as filed and as restated;
@@ -22,8 +14,8 @@ You fetch and store everything the analysis of one company will need, extract it
    - for the last 3 years, from the announcements: auditor appointment/resignation letters, preferential issue / QIP / warrant documents, SAST and insider (Reg 7/29/31) disclosures including pledge creation/release/invocation, credit-rating letters, SEBI/tax/litigation disclosures, related-party approvals;
    - listed under 3 years: the prospectus/RHP.
    What the sources lack, fetch from BSE/NSE per `/principles/data_rules.md` and record why. Check in particular:
-   - **BSE-only companies:** the NSE announcements are empty. List the announcements from BSE (`/sources/exchanges.md`, one 12-month window per call) and fetch the results and governance filings above from them.
-   - **Transcripts on the company website:** a transcript in screener's list that links to the company website (`scr_docs.py` prints these as skipped) is fetched from the exchange filing of that date ("Analysts/Institutional Investor Meet"); when the website copy may be used: `/principles/data_rules.md`.
+   - **NSE/BSE differences:** for a company on both exchanges, `exch_compare.json` lists where the two copies differ (a shareholding or pledge figure, a trade) and the takeover, insider, acquisition, fund-raise, rating and buyback filings only one exchange lists. Read the filing behind each difference and record which figure is right and why in `facts.json` (`shareholding`), and fetch every one-sided filing of those kinds (Reg 31 pledge disclosures are often only on BSE). A BSE-only company's items are all BSE's, and `company_docs.py` downloads from them.
+   - **Transcripts on the company website:** a transcript in screener's list that links to the company website (`company_docs.py` prints these as skipped) is fetched from the exchange filing of that date ("Analysts/Institutional Investor Meet"); when the website copy may be used: `/principles/data_rules.md`.
 4. **facts.json** in `data/companies/<SYM>/`, rebuilt only when new results, annual or shareholding filings arrived. Each figure as {value, unit, basis (consolidated/standalone), period, document, page}, in ₹ crore unless stated, using screener's period labels ("Jun 2026", "Mar 2026"), laid out as {"quarterly": {...}, "annual": {...}, "half_years": {...}, "shareholding": {...}, "shares": {...}, "order_book_guidance": [...]}; "pat" = net profit after exceptional items, owners' PAT as "pat_owners". Figures come from the filed documents:
    - quarterly (last 6): revenue, EBITDA if stated, exceptional items, PBT, tax, PAT, owners' PAT, EPS;
    - annual (last 5 years; the last 3 from annual reports, older ones from screener if no filing is at hand, marked so): revenue, PAT, owners' PAT, CFO, income tax paid and where it sits, capex, borrowings (excluding leases) and lease liabilities, cash and bank incl. deposits and liquid investments, equity, current assets, current liabilities, receivables, inventory, payables, contingent liabilities;

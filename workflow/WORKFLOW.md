@@ -23,13 +23,13 @@ Every step has its own major number (S1…S14), in the order the steps run. A st
 | S1 | Setup and holdings | full, recheck | scripts `run.py setup`, `kite_holdings.py` | `s1_setup.md` | Opens the run and brings in the current holdings |
 | S2 | Screens | full | script `screens.py run` | `s2_screens.md` | Sweeps the whole market through the screens |
 | S3 | Triage | full | script `triage.py` | `s3_triage.md` | First numeric cut of the universe |
-| S4 | Sector numbers | full; recheck (stage numbers only) | scripts `sectors.py syms`, `scr_company.py --only overview,shareholding`, `mb_history.py`, `sectors.py clusters`, `sectors.py stage` | `s4_sector_numbers.md` | Industry-level evidence for the sector map |
+| S4 | Sector numbers | full; recheck (stage numbers only) | scripts `sectors.py syms`, `scr_company.py --only overview,shareholding`, `exch_company.py --items announcements`, `mb_history.py`, `sectors.py clusters`, `sectors.py stage` | `s4_sector_numbers.md` | Industry-level evidence for the sector map |
 | S5 | Sector map | full (build or review); recheck (review due sector markers only) | deep; then scripts `sectors.py order`, `sectors.py log` | `s5_sector_map.md` | Maps sector tailwinds and emerging sectors, and orders the gate |
 | S5R | Sector map recheck | full; recheck when a marker status changed | deep | `s5r_sector_recheck.md` | Independent check of the sector map |
 | S6.0 | Gate | full | deep, batches of ~10, tailwind sectors first | `s6_gate.md` | Filters the universe before deep analysis |
 | S6R.n | Gate recheck | full | deep | `s6r_gate_recheck.md` | Independent check of a gate batch |
 | S7 | Company list | full, recheck | script `run.py list` | `s7_company_list.md` (S7) | Decides which companies are worked on, and in what order |
-| S8.0 | Fetch scripts | full, recheck | scripts `scr_company.py`, `scr_docs.py`, one company | `s7_company_list.md` (S8.0), `s10_fetch.md` | Brings a company's source data up to date |
+| S8.0 | Fetch scripts | full, recheck | scripts `scr_company.py`, `exch_company.py`, `company_docs.py`, one company | `s7_company_list.md` (S8.0), `s10_fetch.md` | Brings a company's source data up to date |
 | S9.0 | Marker check | recheck | script `thesis.py check`, one company | `s9_marker_check.md` | Tests a company's thesis markers against new results |
 | S10.0 | Fetch subagent | full; recheck (verify and re-analyse only) | standard, one company: exact figure extraction from filings (OCR-garbled scans, restated columns) decides verdicts, so not light until a light-tier trial on one company matches a standard-tier run figure for figure | `s10_fetch.md` | Completes and verifies a company's evidence |
 | S11.0 | Deep analysis | full; recheck (re-analyse only) | deepest, one company: the verdict the user trades on, weighing many conflicting filings, guidance records and the sector case; two rechecks follow | `s11_analysis.md` | The verdict: thesis, visibility and return math |
@@ -69,7 +69,7 @@ Every recheck step also follows `recheck.md`.
 
 ### Data folders (`data/`)
 
-- `data/companies/<SYM>/`: everything about one company, shared across runs: documents and their text in quarter folders (`2026-06/` …), cached screener answers in `scr/`, BSE answers in `bse/`, and `index.json`, `facts.json`, `search_log.json`. `data/market/`: market-wide answers. `data/kite/`: holdings pulled from Kite (latest `holdings.csv` and dated copies). `data/playbook/`: market-wide price and P/E history, read by S4's stage numbers.
+- `data/companies/<SYM>/`: everything about one company, shared across runs: documents and their text in quarter folders (`2026-06/` …), cached screener answers in `scr/`, exchange items in `nse/` and `bse/` (`exch_company.py`), and `index.json`, `facts.json`, `search_log.json`. `data/market/`: market-wide answers. `data/kite/`: holdings pulled from Kite (latest `holdings.csv` and dated copies). `data/playbook/`: market-wide price and P/E history, read by S4's stage numbers.
 
 ### Run folders and shared files (`runs/`, git-ignored)
 - `runs/<YYYY-MM>/`: one folder per run, named after the latest quarter that has ended; the mode is the first line of its `progress.md`. A second run in the same quarter (a full run after that quarter's recheck run) gets the suffix `_full` (`runs/2026-09_full/`). How scripts pick the run: `/scripts/SCRIPTS.md`.

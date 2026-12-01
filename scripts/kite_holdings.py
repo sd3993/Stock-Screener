@@ -1,4 +1,10 @@
-"""The holdings. The sheet's Holdings tab is always the latest; Kite is fetched only when the user asks (sources/kite.md).
+"""The holdings, fetched from Kite whenever they are needed (sources/kite.md); data/kite/holdings.csv is the fallback.
+--out PATH also writes the holdings (holdings.csv's format) to PATH: Kite's answer, or when Kite fails, data/kite/holdings.csv
+  as the latest (prints "KITE FAILED ... using data/kite/holdings.csv fetched <time>"; none saved: "NO FALLBACK", exit 4).
+A network, timeout or Cloudflare error is asked again after 30 s and 120 s (a login error is not).
+Every Kite attempt is logged in data/kite/fetch_log.json (time, ok, error). When the attempts since the last success are
+  3 or more and span 2 hours or more, it prints a line starting "KITE ALERT" (count, first failure, last success, errors):
+  tell the user, since the login or credentials may be broken.
 --from-sheet PATH writes the sheet's holdings (rows with Qty > 0) to PATH in holdings.csv's
   format, reading nothing from Kite; the sheet unreadable: prints "SHEET NOT READ", writes nothing, exits 2.
 Without it: pulls holdings through the official Kite CLI (read-only: sources/kite.md) and writes the same data to two copies:
@@ -7,14 +13,17 @@ Without it: pulls holdings through the official Kite CLI (read-only: sources/kit
     Status (F) and the Notes cells (M2 down) are S13's decisions and are never written; only the header M1 gets the fetch time.
     Rows are never deleted (sold => Qty 0).
 Kite unavailable: changes nothing except the sheet's Kite-stale column (Q = TRUE on every holding row), prints when each
-  copy was last fetched and which is newer, exits 3.
+  copy was last fetched and which is newer, writes the fallback to --out, exits 3.
 The sheet unreachable (login, API) or a sheet write fails: the local copy is still saved; prints a line starting "SHEET NOT UPDATED", exits 0.
 Also printed: "sold: ...", "new holding ...", "NO FREE ROW ..." (rows 2-100 full).
 Usage (from the project root):
-  python scripts/kite_holdings.py --from-sheet PATH   the sheet's holdings to PATH (S1, S13)
-  python scripts/kite_holdings.py                     fetch from Kite, write local and sheet (only when the user asks)
-Overrides (tests): env KITE_EXE, SHEETS_STUB (google_sheets.py's stand-in for Google); KITE_CONFIG=<missing file>
-  simulates a lapsed Kite login.
+  python scripts/kite_holdings.py --out <run>/holdings.csv   fetch from Kite, write local, sheet and PATH (S1, S13)
+  python scripts/kite_holdings.py                            fetch from Kite, write local and sheet
+  python scripts/kite_holdings.py --from-sheet PATH          the sheet's holdings to PATH, no Kite call
+Kite is called through the global read-only Kite wrapper (~/.common-ai/tools/zerodha/kite_wrapper.py), which uses the
+  stored config and renews a lapsed session itself.
+Overrides (tests): env KITE_EXE (run that exe directly, bypassing the wrapper), SHEETS_STUB (google_sheets.py's stand-in
+  for Google); KITE_EXE=<the raw kite.exe> with KITE_CONFIG=<missing file> simulates a lapsed Kite login.
 Sheet login, errors and Google's quota retries: google_sheets.py.
 """
 import argparse, csv, datetime as dt, json, os, re, subprocess, sys, time
@@ -22,7 +31,9 @@ import argparse, csv, datetime as dt, json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from google_sheets import SHEET, SheetError, sheet_get, sheets_call  # noqa: E402
 
-KITE = os.environ.get('KITE_EXE') or os.path.expandvars(r'%LOCALAPPDATA%\Programs\kite\kite.exe')
+# The global read-only Kite wrapper (it adds the stored config and renews the session itself); KITE_EXE runs that exe instead.
+KITE_WRAPPER = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'zerodha', 'kite_wrapper.py')
+KITE_CMD = [os.environ['KITE_EXE']] if os.environ.get('KITE_EXE') else [sys.executable, KITE_WRAPPER]
 TAB = 'Holdings'
 FIRST, LAST = 2, 100            # rows with pre-filled formulas
 HDR, HDR_TEXT = 'M1', 'Notes · Kite fetched '      # Notes header cell carries the fetch time: "Notes · Kite fetched YYYY-MM-DD HH:MM"
@@ -69,11 +80,53 @@ def last_local():
         return [], ''
 
 
+TRANSIENT = re.compile(r'cloudflare|timeout|timed out|network|connection|temporar|unavailable|5\d\d|rate', re.I)
+TRANSIENT_WAITS = (30, 120)
+FETCH_LOG = os.path.join(OUT, 'fetch_log.json')
+ALERT_TRIES, ALERT_SPAN_H = 3, 2
+
+
+def log_attempt(ok, err=None):
+    """Record a Kite attempt; return an alert line when failures since the last success are many and spread out."""
+    try:
+        with open(FETCH_LOG, encoding='utf-8-sig') as f:
+            log = json.load(f)
+    except FileNotFoundError:
+        log = []
+    except ValueError:  # unreadable: keep it aside rather than lose the history
+        os.replace(FETCH_LOG, FETCH_LOG + '.bad')
+        log = []
+    now = dt.datetime.now(IST)
+    log.append({'at': now.strftime('%Y-%m-%d %H:%M:%S'), 'ok': ok,
+                **({} if ok else {'error': f'{err.get("type", "error")}: {str(err.get("message"))[:160]}'})})
+    log = log[-200:]
+    os.makedirs(OUT, exist_ok=True)
+    with open(FETCH_LOG, 'w', encoding='utf-8') as f:
+        json.dump(log, f, ensure_ascii=False, indent=1)
+    if ok:
+        return None
+    last_ok = next((e['at'] for e in reversed(log) if e['ok']), None)
+    fails = [e for e in log if not e['ok'] and (last_ok is None or e['at'] > last_ok)]
+    first = dt.datetime.strptime(fails[0]['at'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=IST)
+    if len(fails) >= ALERT_TRIES and now - first >= dt.timedelta(hours=ALERT_SPAN_H):
+        errs = sorted({e['error'] for e in fails})
+        return (f'KITE ALERT: {len(fails)} failed Kite fetches since {fails[0]["at"]} (last success {last_ok or "none logged"}); '
+                f'errors: {"; ".join(errs)}. Tell the user: the Kite login or credentials may be broken.')
+    return None
+
+
+def write_rows(path, rows):
+    with open(path, 'w', newline='', encoding='utf-8') as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction='ignore')
+        w.writeheader()
+        w.writerows(rows)
+
+
 def kite(*args):
     try:
-        r = subprocess.run([KITE, '--json', *args], capture_output=True, text=True, encoding='utf-8')
+        r = subprocess.run([*KITE_CMD, '--json', *args], capture_output=True, text=True, encoding='utf-8')
     except OSError as e:
-        return None, {'type': 'CLI missing', 'message': f'kite CLI not found at {KITE}: {e}'}
+        return None, {'type': 'CLI missing', 'message': f'kite CLI not found at {KITE_CMD[-1]}: {e}'}
     try:
         data = json.loads(r.stdout)
     except ValueError:
@@ -236,15 +289,31 @@ def sync_sheet(rows, stamp):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--from-sheet', metavar='PATH', help="no Kite: write the sheet's holdings to PATH")
+    ap.add_argument('--out', metavar='PATH', help='also write the holdings to PATH (Kite, else data/kite/holdings.csv)')
     a = ap.parse_args()
     if a.from_sheet:
         return from_sheet(a.from_sheet)
 
     data, err = kite('portfolio', 'holdings')
+    for wait in TRANSIENT_WAITS:  # network or Cloudflare trouble: wait and ask again; a login error is never retried
+        if not (err and TRANSIENT.search(f'{err.get("type", "")} {err.get("message", "")}')):
+            break
+        print(f'Kite: {err.get("type", "error")}; asking again in {wait} s')
+        time.sleep(wait)
+        data, err = kite('portfolio', 'holdings')
     if err or not isinstance(data, list):
         err = err or {'message': 'unexpected answer'}
         print(f'Kite not available ({err.get("type", "error")}: {err.get("message")}); nothing fetched')
-        _, lstamp = last_local()
+        alert = log_attempt(False, err)
+        lrows, lstamp = last_local()
+        if a.out:
+            if lrows:
+                write_rows(a.out, lrows)
+                print(f'KITE FAILED: using data/kite/holdings.csv fetched {lstamp} as the latest; written to {a.out}')
+            else:
+                print('NO FALLBACK: data/kite/holdings.csv is missing; nothing written to ' + a.out)
+        if alert:
+            print(alert)
         try:
             sheet, sstamp = read_tab()
             stale = [(f'Q{n}', [[True]]) for n, s in sheet.items() if s['Z']]
@@ -255,8 +324,9 @@ def main():
         except SheetError as e:
             print(compare(lstamp, '', str(e))[0])
             print('SHEET NOT UPDATED (Kite stale not set)')
-        return 3
+        return 4 if a.out and not lrows else 3
 
+    log_attempt(True)
     now = dt.datetime.now(IST)
     stamp = now.strftime('%Y-%m-%d %H:%M')
     os.makedirs(OUT, exist_ok=True)
@@ -274,11 +344,11 @@ def main():
                      'last_price': h.get('last_price'), 'google_code': '', 'screener_url': '', 'fetched_at': stamp})
     fill_identity(rows, data)
     sheet_msg = sync_sheet(rows, stamp)
-    with open(LATEST, 'w', newline='', encoding='utf-8') as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
-        w.writeheader()
-        w.writerows(rows)
+    write_rows(LATEST, rows)
     print(f'{len(rows)} holdings saved to {LATEST} (Kite fetched {stamp})')
+    if a.out:
+        write_rows(a.out, [r for r in rows if float(r['qty'] or 0) > 0])
+        print(f'written to {a.out}')
     print(sheet_msg)
     if odd:
         print('CHECK: T+1/collateral/MTF quantities added to qty; confirm against Kite web: ' + '; '.join(odd))

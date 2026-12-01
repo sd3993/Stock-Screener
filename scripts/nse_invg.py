@@ -3,7 +3,7 @@
 Modes (run from the project root):
   fetch    python -I scripts/nse_invg.py fetch [--from YYYY-MM] [--no-list]
            Refreshes data/market/nse_invg/list.json month by month from NSE's circulars feed (INVG department only), downloads every listed circular not yet on disk
-           (PDF or ZIP, curl.exe from archives.nseindia.com) and extracts text once to <file>.txt beside it (a ZIP's .txt holds each
+           (PDF or ZIP, through the global NSE tool's session) and extracts text once to <file>.txt beside it (a ZIP's .txt holds each
            member PDF under a '<!-- member: name -->' marker). Already-downloaded files are never fetched again.
              --from YYYY-MM   first month to list (default: the month of the newest listed circular, so the last month is re-read;
                               first-ever run: 2023-11)
@@ -20,11 +20,11 @@ Modes (run from the project root):
            Exit codes: 0 = at least one hit, 1 = no hits, 2 = usage or data error (no names, empty data folder).
   names    python -I scripts/nse_invg.py names SYM [SYM ...] [--out file.json]
            Builds each company's search names: the company name (data/companies/<SYM>/scr/overview.json, "Ltd" kept as filed) and every
-           promoter and promoter-group holder named in its latest filed shareholding-pattern XBRL (newest row of scr/shp_history.json;
-           the XBRL is cached as scr/shp_latest.xml, fetched through the NSE session if absent). Named holders in institution
-           categories (funds, insurers, banks, FPIs, NRIs, 'Details of ...' rows) are skipped. Needs scr/shp_history.json
-           (scr_company.py SYM --only nse). Prints {sym: [names]}; --out writes it as JSON.
-           A company without an XBRL (BSE-only listings) gets its company name alone and is named on stderr.
+           promoter and promoter-group holder named in its latest filed shareholding-pattern XBRL (wf_lib.shp_holders:
+           whichever exchange's copy was filed last, cached and read once; holders in institution categories skipped).
+           Needs the shp item
+           (exch_company.py SYM). Prints {sym: [names]}; --out writes it as JSON.
+           A company without a saved shp item gets its company name alone and is named on stderr.
            Exit codes: 0 = all built, 1 = some company lacks an XBRL, 2 = usage error.
   run      python -I scripts/nse_invg.py run --names names.json --out runs/<RUN>/gate/invg_search_R5.json
            Runs the search for a names.json ({sym: [names]}) and writes {sym: {names, hits: [{circular, date, subject, name, line}]}}
@@ -41,17 +41,24 @@ if __name__ == '__main__' and {'-h', '--help'} & set(sys.argv[1:]):
     print(__doc__)
     sys.exit(0)
 
-import asyncio
 import bisect
 import datetime as dt
 import io
 import json
 import os
 import re
-import subprocess
+import time
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'nse'))
+import nse_tool  # noqa: E402  the global NSE tool; its session renews itself when NSE resets the connection
+
+
+def _nse():
+    return nse_tool.get_session()
+
+
 DIR = os.path.join('data', 'market', 'nse_invg')
 LIST = os.path.join(DIR, 'list.json')
 INDEX = os.path.join(DIR, 'index.json')
@@ -75,7 +82,7 @@ def jsave(p, obj):
 
 
 # ---------------------------------------------------------------- fetch
-async def list_months(start, nse_get):
+def list_months(start, nse):
     rows = []
     y, m = start
     today = dt.date.today()
@@ -86,17 +93,17 @@ async def list_months(start, nse_get):
         r = None
         for _ in range(3):
             try:
-                r = await nse_get('/api/circulars', {'fromDate': d0.strftime('%d-%m-%Y'), 'toDate': d1.strftime('%d-%m-%Y')})
+                r = nse.get_json('/api/circulars', {'fromDate': d0.strftime('%d-%m-%Y'), 'toDate': d1.strftime('%d-%m-%Y')})
                 break
             except Exception:
-                await asyncio.sleep(2)
+                time.sleep(2)
         if r is None:
             raise SystemExit(f'error: circular list for {y}-{m:02d} could not be fetched')
         inv = [x for x in (r or {}).get('data', []) if x.get('fileDept') == 'INVG']
         print(f'{y}-{m:02d}: {len(r.get("data", []))} circulars, {len(inv)} INVG', flush=True)
         rows += inv
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-        await asyncio.sleep(1)
+        time.sleep(1)
     return rows
 
 
@@ -133,9 +140,11 @@ def extract_text(path):
     return '\n'.join(out), len(docs), empty
 
 
-def download(url, path):
-    u = url.replace('nsearchives.nseindia.in', 'archives.nseindia.com').replace('nsearchives.nseindia.com', 'archives.nseindia.com')
-    subprocess.run(['curl.exe', '-s', '-m', '120', '-o', path, u], check=False)
+def download(url, path, nse):
+    try:
+        nse.download(url, path)
+    except Exception:
+        return False
     b = open(path, 'rb').read(4) if os.path.exists(path) else b''
     if not (b.startswith(b'%PDF') or b.startswith(b'PK')):
         if os.path.exists(path):
@@ -151,20 +160,12 @@ def cmd_fetch(args):
         start = (int(y), int(m))
     os.makedirs(DIR, exist_ok=True)
     lst = jload(LIST, [])
+    nse = _nse()
     if '--no-list' not in args:
         if '--from' not in args and lst:
             d = max(x['cirDate'] for x in lst)
             start = (int(d[:4]), int(d[4:6]))
-        from screener_mcp.core.nse_client import get_nse_client
-
-        async def go():
-            nse = await get_nse_client()
-            try:
-                await nse.get_json('/api/marketStatus', {})
-            except Exception as e:
-                print('warm-up:', e)
-            return await list_months(start, nse.get_json)
-        new = asyncio.run(go())
+        new = list_months(start, nse)
         lst, dup = merge_list(lst, new)
         jsave(LIST, lst)
         print(f'list: {len(lst)} circulars ({dup} repeat listings merged)')
@@ -175,7 +176,7 @@ def cmd_fetch(args):
         fn = x['circFilename']
         p = os.path.join(DIR, fn)
         if not os.path.exists(p):
-            if not download(x['circFilelink'], p):
+            if not download(x['circFilelink'], p, nse):
                 idx['failed'][fn] = x['circFilelink']
                 continue
             got += 1
@@ -317,52 +318,21 @@ def cmd_run(args):
 
 
 # ---------------------------------------------------------------- names
-SKIP_CTX = re.compile(r'MutualFund|Insurance|Institution|Bank|Alternative|Venture|Provident|NBFC|Depositor|Sovereign|'
-                      r'NonResidentIndians|ForeignPortfolio|^D_Details', re.I)
-
-
-def holders(xml):
-    out = []
-    for c, n in re.findall(r'<in-bse-shp:NameOfTheShareholder[^>]*contextRef="([^"]+)"[^>]*>([^<]*)<', xml):
-        n = n.replace('&amp;', '&').strip()
-        if n and not SKIP_CTX.search(c) and n not in out:
-            out.append(n)
-    return out
-
-
 def cmd_names(args):
     syms = positional(args, {'--out', '--file'})
     if not syms:
         print('error: no symbols', file=sys.stderr)
         return 2
-    need = [s for s in syms if not os.path.exists(os.path.join(COMPANIES, s, 'scr', 'shp_latest.xml'))]
-    fetched = {}
-    if need:
-        from screener_mcp.core.nse_client import get_nse_client
-
-        async def go():
-            nse = await get_nse_client()
-            try:
-                await nse.get_json('/api/marketStatus', {})
-            except Exception:
-                pass
-            for s in need:
-                p = os.path.join(COMPANIES, s, 'scr', 'shp_history.json')
-                rows = (jload(p, {}).get('data') or {}).get('rows') or []
-                if rows and rows[0].get('xbrl'):
-                    fetched[s] = (await nse._client.get(rows[0]['xbrl'])).text
-        asyncio.run(go())
+    import wf_lib as W
     res, bad = {}, []
     for s in syms:
-        p = os.path.join(COMPANIES, s, 'scr', 'shp_latest.xml')
-        if s in fetched:
-            open(p, 'w', encoding='utf-8').write(fetched[s])
+        held, _, err = W.shp_holders(s)  # promoter-group holders from the latest filed SHP, either exchange's copy
         ov = (jload(os.path.join(COMPANIES, s, 'scr', 'overview.json'), {}).get('data') or {})
         names = [ov['name']] if ov.get('name') else []
-        if os.path.exists(p):
-            names += holders(open(p, encoding='utf-8').read())
-        else:
-            bad.append(s)  # BSE-only companies have no NSE XBRL: the company name alone is returned
+        names += [n for n in held if n not in names]
+        if err:
+            print(f'{s}: {err}', file=sys.stderr)
+            bad.append(s)  # the company name alone is returned
         res[s] = names
     if optval(args, '--out'):
         jsave(optval(args, '--out'), res)

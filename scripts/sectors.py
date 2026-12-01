@@ -11,7 +11,7 @@ Each part's inputs, outputs and rules follow in its section below.
 ---- S4 (workflow/s4_sector_numbers.md) ----
 Inputs: the run folder (config.py): universe.csv (S2), triage.csv (S3; queued = triage "gate"), holdings.csv (S1; else
   data/kite/holdings.csv); data/companies/<SYM>/scr/: overview.json (industry label = last element of `sectors`),
-  history.json (chart price and P/E), shareholding.json, announcements.json.
+  history.json (chart price and P/E), shareholding.json; the exchange announcements (nse/ or bse/, wf_lib.exch).
 syms: queued companies and holdings without overview.json, or without a shareholding.json whose newest quarter is the
   run quarter (one symbol per line, for scr_company.py --only overview,shareholding). --stage-only (recheck): instead the
   members of the sectors in <run>/sectors.json whose overview.json is older than 14 days (their current price and P/E
@@ -35,7 +35,7 @@ stage -> <run>/sector_stage.csv: per industry label with 5+ universe companies (
     and a newest quarter no more than one quarter before the run quarter; inst_cov = those / members;
   listings_24m = members whose first chart price is within 24 months (members without history.json: unknown, listing_cov);
   issues_12m = members with an announcement in the last 12 months matching QIP|qualified institution|preferential|
-    private placement (issue_cov = members with announcements.json);
+    private placement (issue_cov = members with saved exchange announcements);
   stage_suggested, first that applies: crowded if pe_pct >= 80 and (ret_1y in the top fifth of labels, or
     listings_24m + issues_12m >= max(3, 10% of members), or inst_chg_4q in the top fifth of labels); undiscovered if
     pe_pct <= 30 and ret_1y <= 0 and inst_chg_4q <= 0 (or blank) and listings_24m <= 1; early if pe_pct <= 60 and
@@ -416,15 +416,15 @@ def listed_recently(sym, d):
 
 
 def issued_recently(sym, d):
-    a = W.scr(sym, 'announcements')
-    if a is None or a.get('nse_listed') is False:
+    a = W.exch(sym, 'announcements')
+    if a is None:
         return None
-    for x in a.get('announcements') or []:
+    for x in a:
         try:
-            t = dt.datetime.strptime(x.get('date', '')[:11], '%d-%b-%Y').date()
+            t = dt.date.fromisoformat(x.get('date') or '')
         except ValueError:
             continue
-        if 0 <= (d - t).days <= 365 and ISSUE_RE.search(' '.join(str(x.get(k) or '') for k in ('headline', 'category', 'nse_category'))):
+        if 0 <= (d - t).days <= 365 and ISSUE_RE.search(' '.join(str(x.get(k) or '') for k in ('headline', 'subject', 'category', 'exchange_category', 'subcategory'))):
             return True
     return False
 

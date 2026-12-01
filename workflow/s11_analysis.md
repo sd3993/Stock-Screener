@@ -6,10 +6,10 @@ You analyse one company in depth and write one analysis file (`main`); two reche
 - `/principles/investing_rules.md` in full, including the sector notes for this company's sector.
 - `/principles/sector_rules.md`, `/principles/data_rules.md` and `/sources/SOURCES.md` and `/sources/screener.md`.
 - The company's sector entry in `<run>/sector_map.md` and `sectors.json`, where its sector has one (tailwind kind, emerging or not, evidence, duration, stage, profit-capture verdict, markers), and its gate file `<run>/gate/<SYM>.json` if it has one (its `for_s11` items must be answered).
-- `data/companies/<SYM>/`: `index.json`, `facts.json`, `facts_check.json` and the documents (never the `_superseded` ones); the cached answers in `scr/` (and `bse/` where present).
+- `data/companies/<SYM>/`: `index.json`, `facts.json`, `facts_check.json` and the documents (never the `_superseded` ones); the cached answers in `scr/`, `nse/` and `bse/`.
 
 ## Before analysing: newer results?
-Refresh the company's announcements (`python -I scripts/scr_company.py <SYM> --only announcements`; no model tokens; if screener.in can't be reached: `/sources/screener.md`). If the company has declared results newer than `latest_declared_quarter` in `index.json`, stop and reply only `NEW_RESULTS: <YYYY-MM>` (unless your brief says the loop cap is reached; then note it and carry on).
+Refresh the company's announcements (`python -I scripts/exch_company.py <SYM> --items announcements`; no model tokens). If the company has declared results newer than `latest_declared_quarter` in `index.json`, stop and reply only `NEW_RESULTS: <YYYY-MM>` (unless your brief says the loop cap is reached; then note it and carry on).
 
 ## The analysis
 Apply `/principles/investing_rules.md` throughout, weighing what the company passes against what it fails. Your results must not depend on today's share price: give EPS paths, exit P/Es and judgements only; the sheet computes P/E, PEG, multiples, CAGR and the buy-below price from live prices. The one exception is the new-candidate test of a broken thesis (step 13).

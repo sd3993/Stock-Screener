@@ -56,7 +56,7 @@ def look(c):
 
 DATA_HEAD = {
     'A': 'Ticker', 'B': 'Google code (NSE:SYM / BOM:code)', 'C': 'Screener URL', 'D': 'Name', 'E': 'Sector',
-    'F': 'Results used', 'G': 'Analysis date', 'H': 'Stored price (screener, last run)', 'I': 'EPS TTM (normalised)',
+    'F': 'Results used', 'G': 'Analysis date', 'H': 'Stored price (Kite, at listing)', 'I': 'EPS TTM (normalised)',
     'J': 'Base EPS y1', 'K': 'Status', 'L': 'Visible until', 'M': 'Years', 'N': 'Base EPS (at year)', 'O': 'Bear EPS (at year)',
     'P': 'Exit P/E', 'Q': 'Waiting for', 'R': 'Evidence so far', 'S': 'Next check', 'T': 'Exit call',
     'U': 'Top-up: waiting for', 'V': 'Top-up: next check', 'X': 'Evidence quality',

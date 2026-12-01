@@ -1,28 +1,27 @@
 # Fetch learnings (one line per item; fetch subagents append, the orchestrator folds them into /workflow/s10_fetch.md, /principles/data_rules.md or a file in /sources/)
-- **Scanned SME results:** some SME filers (SHERA) file a legible copy of their results minutes after the scanned one; scr_docs.py skips it, so look for it before reading page images.
+- **Scanned SME results:** some SME filers (SHERA) file a legible copy of their results minutes after the scanned one; company_docs.py skips it, so look for it before reading page images.
 - **NSE hosts in ad-hoc downloads:** use `nse_tool.py download` (it rewrites `nsearchives.nseindia.*` to `archives.nseindia.com` automatically).
 - **SEBI offer documents:** when sebi.gov.in can't be reached, brokers host the abridged prospectus and the DRHP (rrfinance.com, sharekhan.com), downloadable with plain curl.
 - **RHP pages without text:** restated statements in an RHP can use a shifted-glyph font or be vector pages with no text layer, so grep misses them: render the pages with pymupdf and read them as images.
-- **ICRA rationales:** the rationale pages load by script; `icra.in/Rating/ShowRationalReportFilePdf/<Id>` serves the PDF to plain curl.
-- **CRISIL rationales:** crisil.com returns 406 to curl's default identity; read them with WebFetch.
+- **Rating rationales:** through the global stock-ratings tool (`company_docs.py <SYM> --ratings-only`), never curl: it handles each agency's route (CRISIL a browser User-Agent and %20 for spaces; ICRA's PDF route behind its script-built page; India Ratings' data call; the others plain), checks the content and retries.
 - **BSE transcript links:** an `AnnPdfOpen.aspx` link can return a 302 HTML page; the same id under `AttachHis/<id>.pdf` serves the PDF.
 - **RHPs when sebi.gov.in can't be reached:** the lead manager hosts the RHP.
 - **NSE Emerge SME offer documents:** no route found yet (web search missed Sunlite's 2024 document); look for the lead manager's copy.
 - **SME call transcripts:** BSE SME companies can file a call as audio first and the transcript up to five working days later; re-check the BSE list before closing a borderline company.
 - **Trade-remedy sources:** DGTR findings come attached to the petitioning company's exchange filing; customs anti-dumping notifications are mirrored on caalley.com; DGTR keeps capacity and share figures confidential.
-- **Older announcements:** NSE corporate announcements through `nse_tool.py` / `scr_company.py` reach back to 2019, one month a call; BSE's announcements API via `bse_fetch.py fetch` accepts 2019-2021 windows (browser tab only as temporary fallback).
-- **sebi.gov.in:** unreachable by curl, Python and the browser pane on 21 Nov 2026: retry later; brokers and lead managers host offer documents.
+- **Older announcements:** NSE's list with no dates reaches back to 2003-2005 for older companies (`exch_company.py --days 0` keeps all); BSE's announcements API accepts 2019-2021 windows.
+- **sebi.gov.in:** unreachable by curl, Python and the browser pane on 21 Nov 2026; `sebi_tool.py` worked on 1 Dec 2026 (search found Tata Capital's and Lenskart's RHPs; `get` on the filing page gives the `sebi_data/attachdocs/...pdf` link, `download` fetched it). SME offer documents are not on SEBI (Sunlite: none). When it fails, retry later; brokers and lead managers host offer documents.
 - **L&T transcripts:** NSE carries only a cover letter; the PDF downloads with plain curl from `investors.larsentoubro.com/upload/Analysttrans/…`, its path in the `Transcripts-Archives.aspx` page source.
 - **Text files with stray bytes:** some annual-report text files (NFL) need `grep -a`.
-- **Shareholding XBRL pledge percentages:** filed as a fraction in some filings and a percent in others; compute from the share counts (`NumberOfSharesEncumberedUnderPledged` / promoter `NumberOfShares`), as scr_company.py now does.
+- **Shareholding XBRL pledge percentages:** filed as a fraction in some filings and a percent in others; compute from the share counts (`NumberOfSharesEncumberedUnderPledged` / promoter `NumberOfShares`), as the shared XBRL parser does.
 - **Peer sets:** refresh the peers' statements (balance sheet, profit and loss), not only their quarterlies, before measuring them against a company; cached balance sheets can stop a half-year earlier.
 - **Transcripts on the company site:** several companies (PARADEEP, VAML, Vedanta) file only a cover letter on NSE; the PDF link is in the IR page source (VAML's a cloudfront path) and downloads with curl.
 - **Two shareholding patterns for one quarter:** a company can file two with different pledge figures (PARADEEP, 30 and 31 Dec 2025); settle which stands before testing for new pledges.
 - **Acceptances series:** a company can split acceptances out of trade payables only from a given year with a restated prior year (COROMANDEL from FY26, back to 1 Apr 2024); an older report's wider series doesn't mix with the restated ones.
 - **NSE feed empty for a new NSE listing:** ALUFLUOR (on NSE since Aug 2026) returns no NSE announcements; its filings come through the BSE route.
-- **BSE SME RHPs:** download with curl and a browser User-Agent from `www.bsesme.com/download/<id>/SME_IPO%20Open/<file>.pdf`; chittorgarh's IPO page carries the link.
+- **BSE SME RHPs:** `bse_tool.py download` from `www.bsesme.com/download/<id>/SME_IPO%20Open/<file>.pdf`; chittorgarh's IPO page carries the link.
 - **Mixed-raster scans (SAST):** pages stored as a jpg plus a tiff mask read cleanly when rendered with pymupdf (`page.get_pixmap`) instead of extracting the layers.
-- **BSE SME DRHPs and SME IPO pages:** DRHPs download with plain curl (no User-Agent) from `www.bsesme.com/download/<id>/SME_IPO%20InPrinciple/<file>.pdf`; news items on the filing carry the path. SME companies' own IPO pages host the final Prospectus and the Reg 32 statements, also plain curl.
+- **BSE SME DRHPs and SME IPO pages:** DRHPs: `bse_tool.py download` from `www.bsesme.com/download/<id>/SME_IPO%20InPrinciple/<file>.pdf`; news items on the filing carry the path. SME companies' own IPO pages host the final Prospectus and the Reg 32 statements, also plain curl.
 - **Image-only SME decks:** pdf_text.py returns only the cover letter (~2 KB); render a contact sheet with pymupdf to find the slide, then read it at full size.
 - **Screener's early annual series:** can contradict the filed table (ATLANTAELE FY22 margin 7.9% vs 13.96% filed) and is broken for PRECWIRE, 538786 and 537669; check early years against a filed table before building a mid-cycle base on them.
 - **539984 annual reports:** the FY22 bseplus PDF serves null bytes (use the FY23 report's comparatives) and the FY16 report's text layer is garbled (render the pages).
@@ -39,29 +38,28 @@
 - **Download helpers:** never delete a file already in `index.json`; a SHA match only adds an index record.
 - **BSE SME attachments:** load from `AttachHis`; same-week transcripts sit under `AttachLive`.
 - **SME RHPs at the lead manager:** Hem Securities hosts them at `offer/<n>.pdf` (544541: RHP 868, abridged prospectus 872).
-- **SEBI orders when sebi.gov.in is down:** NSE investigation circulars annex SEBI and SAT orders and download with curl.
+- **SEBI orders when sebi.gov.in is down:** NSE investigation circulars annex SEBI and SAT orders; download them with `nse_tool.py download` (`nse_invg.py` does).
 - **CBP EAPA and USITC documents:** CBP PDFs download with plain curl from `cbp.gov/sites/default/files/<yyyy-mm>/...` (listing pages give the paths through WebFetch); USITC publications download with curl.
-- **NSE IPO RHPs:** `nsearchives.nseindia.com/content/ipo/RHP_<SYM>.zip` (rewrite to archives.nseindia.com) downloads with curl, for main-board and NSE Emerge SME listings (EMMVEE, ANAWIL).
-- **BSE AttachHis annual reports:** downloaded with plain curl on 23 Nov 2026 (PREMIERENE, EMMVEE FY26).
+- **NSE IPO RHPs:** `nsearchives.nseindia.com/content/ipo/RHP_<SYM>.zip` downloads with `nse_tool.py download` (it rewrites the host to archives.nseindia.com), for main-board and NSE Emerge SME listings (EMMVEE, ANAWIL).
+- **BSE files (filings, AttachHis/AttachLive, annual reports, BSE SME offer documents):** always through `bse_tool.py download` (or its importable `download`), never curl: it tries AttachLive for an AttachHis link and rejects error pages and null-byte files.
 - **pdf_text.py LimitReachedError:** pypdf fails on some large annual reports and decks (EMMVEE AR FY26, ANAWIL Aug 2026 deck); pymupdf `get_text` works.
 - **ANAWIL:** H1 results are scanned (read as page images); the company site hosts its Prospectus and annual reports.
-- **Reg 32 statements in NSE's integrated filing:** they now sit inside the Integrated Filing – Financials XBRL; list via `/api/integrated-filing-results` and download through the screener library's NSE session (plain curl to the archive hung).
+- **Reg 32 statements in NSE's integrated filing:** they now sit inside the Integrated Filing – Financials XBRL; list via `/api/integrated-filing-results` and download via `nse_tool.py`.
 - **Deck cash flows:** investor decks can classify cash items differently from the filed statement (EMMVEE Q3 FY26 deck H1 FY26 CFO Rs 245.7 cr vs Rs 120.75 cr filed); use filed half-year CFO only.
-- **Revised BSE SME shareholding patterns:** a quarter can have a revised filing (544682 qtrid 131.01 corrected an RTA mapping error, 68.59% to 69.99%); read `SHPQNewFormat` via `bse_fetch.py fetch --items shp_list` for its status before using qtrid 131.00. `shp_summary` (`shpSecSummery_New`) and `announcements` (`AnnSubCategoryGetData`) work via `bse_fetch.py fetch` (browser tab only as temporary fallback).
+- **Revised BSE SME shareholding patterns:** a quarter can have a revised filing (544682 qtrid 131.01 corrected an RTA mapping error, 68.59% to 69.99%); `bse_tool.py fetch --items shp` reads the latest revision of each quarter (`SHPQNewFormat`); for `shp_summary`, read `--items shp_list` for the status before using qtrid 131.00. `shp_summary` (`shpSecSummery_New`) and `announcements` (`AnnSubCategoryGetData`) work via `bse_tool.py fetch`.
 - **Unaudited foreign subsidiaries:** SME consolidated accounts can include them (544682's DK USA); read the accounting-policy note.
-- **Unencumbered cash in rating rationales:** a pointer, not a measurement: the figure can be a repeated round number on a narrower scope (SWELECTES' Rs 150 cr in CRISIL's April and October rationales); test it against the annual report's collateral notes. CRISIL rationales are HTML pages and download with plain `curl.exe`.
-- **BSE SME offer documents:** the final Prospectus can sit on the company's own site when BSE hosts only the DRHP; BSE SME DRHP zips download with plain curl.
+- **Unencumbered cash in rating rationales:** a pointer, not a measurement: the figure can be a repeated round number on a narrower scope (SWELECTES' Rs 150 cr in CRISIL's April and October rationales); test it against the annual report's collateral notes.
+- **BSE SME offer documents:** the final Prospectus can sit on the company's own site when BSE hosts only the DRHP; BSE SME DRHP zips download with `bse_tool.py download`.
 - **NSE SHP XBRLs:** `archives.nseindia.com/corporate/xbrl/SHP_*.xml` download via `nse_tool.py download`; per-holder pledges sit in `OthersIndianShareholders_ContextNN` with names under the `D_` prefix.
-- **BSE-SME Reg 31 PDFs:** `bse_fetch.py fetch --items announcements` (`AnnSubCategoryGetData`) returns them (544501).
+- **BSE-SME Reg 31 PDFs:** `bse_tool.py fetch --items announcements` (`AnnSubCategoryGetData`) returns them (544501).
 - **INOXGREEN results PDFs:** scans with a garbled OCR layer; render the pages.
 - **Screener's consolidated CFO:** for VIKRAMSOLR FY25-26 it matches the standalone statement, not the consolidated one; check against the filing.
-- **NSE investigation circulars:** read the circulars feed a month at a time, keep INVG ones, curl each PDF from archives.nseindia.com, search the full text (in Git Bash set `MSYS_NO_PATHCONV=1`); the route misses SEBI orders that only impose a penalty. sebi.gov.in was unreachable again on 23 Nov 2026.
+- **NSE investigation circulars:** read the circulars feed a month at a time, keep INVG ones, download each PDF with the NSE tool and search the full text (`nse_invg.py`); the route misses SEBI orders that only impose a penalty. sebi.gov.in was unreachable again on 23 Nov 2026.
 - **NSE investigation circulars, scripted:** `scripts/nse_invg.py` keeps the circulars and their text under `data/market/nse_invg/` and searches them by name; its `--help` has the modes.
-- **Older NSE announcements:** through the screener library's NSE session they reach back to 2018-19, one month per call.
 - **IBBI public-announcement pages:** an empty result shows no "No Records Found" text; check the table is empty.
-- **BSE-only promoter groups:** BSE's shpPromoterNGroup page (from a bseindia.com tab) gives a BSE-only company's promoter-group names for `nse_invg.py search`.
+- **BSE-only promoter groups:** `Corp_shpPromoterNGroup_ng` through `bse_tool.py get` gives a BSE-only company's promoter-group names for `nse_invg.py search` (`/sources/exchanges.md`); GRINDWELL's 11 names matched its NSE XBRL exactly (1 Dec 2026).
 - **NSE RHP zip route:** also covers older SME issues.
-- **NSE half-yearly RPT filings:** not in the announcement feed; curl and fetch() to the API were refused by the permission check. Use the page's own search form in the browser pane, or BSE.
+- **NSE half-yearly RPT filings:** not in the announcement feed; `/api/related-party-transactions-master` through `nse_tool.py get` lists them with XBRL links (`/sources/exchanges.md`; INFY: 6 filings, 1 Dec 2026).
 - **SEBI orders before Nov 2023:** not in NSE's investigation circulars; the Wayback route `web.archive.org/web/<ts>id_/<url>` works for some SEBI attachments. BSE's shpPromoterNGroup page needs ~4 s to load before its text can be read.
 - **Screener's credit-ratings list:** misses agency actions and shows items that are not rating actions; check the agency's own history. Ind-Ra press releases load by script, but the company's exchange filing usually attaches the full rationale; Ind-Ra's history tables can carry a wrong year.
 - **Old SEBI attachments and US court records:** the Wayback Machine holds few Sep 2014 SEBI attachments and its index can go offline mid-search; Business Standard pages open through Wayback `id_` copies; CourtListener, Justia and PACER refuse anonymous fetchers.
@@ -69,3 +67,4 @@
 - **sebi.gov.in:** use `sebi_tool.py`; NSE `/api/annual-reports` works via `nse_tool.py get`; BSE `bseplus` and `AttachHis` PDFs download via `bse_tool.py download`; IBBI's `/orders/nclat?title=` search.
 - **SEBI orders listing search:** matches substrings of order titles only; search full names plus distinctive tokens and check every hit at person level. "Appeal No. N filed by X" rows are RTI appeals, not orders against X; appealed orders carry a "[SAT Appeal No.:" annotation. SEBI order PDFs download via `sebi_tool.py download` and BSE `AttachHis` annual reports via `bse_tool.py download`; the CourtListener API is refused by the permission check.
 - **SEBI enforcement listing:** also returns recovery and unserved-notice rows, whose PAN and address settle person-level checks; paging past 25 rows is an AJAX call. NSE archive and BSE bseplus annual reports download via `nse_tool.py download` and `bse_tool.py download`.
+- **NSE insider feeds:** `/api/corporates-pit` can lack recent trades that `corporates-pit-gg` lists (GPIL: its newest row 25 Mar 2026, where the -gg feed had 2 Sep 2026, checked 30 Nov 2026); the `insider` item reads both, every trade in each -gg filing.

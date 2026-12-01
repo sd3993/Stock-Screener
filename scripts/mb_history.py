@@ -5,17 +5,18 @@ saved is skipped unless --refresh, or --recheck-empty (re-fetches saved companie
 already checked). --workers N fetches N companies at once (default 1); the library's shared pacing and 429 cooldown still apply. Input: symbols, or a CSV with columns sym and (optionally) screener_id (e.g. the file sectors.py syms --history writes).
   python -I scripts/mb_history.py SYM ... | --csv FILE [--refresh | --recheck-empty] [--workers N]
 Starts 1.2 s between requests, where screener stopped answering 429 at the same throughput as the library's 0.25 s
-(3 Nov 2026), and adds 0.05 s after each cooldown, up to 3 s, in case its limit tightens.
-Public mode by default, even when the screener login is in the environment; --login keeps the login (sources/screener.md).
+(3 Nov 2026), and adds 0.05 s after each cooldown, up to 3 s, in case its limit tightens. Companies that failed are
+fetched again after 90 s and again after 300 s; exits 2 only if some still failed then (listed at the end).
+Public mode by default; --login logs in through the global Screener tool's stored login (sources/screener.md).
 """
 import asyncio, csv, datetime as dt, json, os, sys, time
 if __name__ == '__main__' and {'-h', '--help'} & set(sys.argv[1:]):
     print(__doc__)
     sys.exit(0)
 os.environ.setdefault('SCREENER_MIN_INTERVAL', '1.2')
-if '--login' not in sys.argv:  # public mode by default, even when the screener login is in the environment (sources/screener.md)
-    for k in ('SCREENER_USERNAME', 'SCREENER_PASSWORD'):
-        os.environ.pop(k, None)
+sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'screener.in'))
+import scr_tool  # noqa: E402  the global Screener tool: its prepare() sets public mode or the stored login
+scr_tool.prepare('--login' in sys.argv)  # public mode by default (sources/screener.md)
 import screener_mcp.client as sc
 from screener_mcp.client import get_client
 from screener_mcp.core.company_page import fetch_company_page
@@ -71,25 +72,38 @@ async def main():
         sc._MIN_INTERVAL = min(sc._MIN_INTERVAL + 0.05, 3.0)
         cool(sec)
     client._cool_down = counted
-    counts, failed, q, t0 = {}, [], asyncio.Queue(), time.monotonic()
-    for x in todo:
-        q.put_nowait(x)
-    done = [0]
-    async def worker():
-        while not q.empty():
-            sym, cid = q.get_nowait()
-            try:
-                k = await one(client, sym, cid)
-                counts[k] = counts.get(k, 0) + 1
-            except Exception as e:  # one company's failure doesn't stop the run; re-run to retry
-                failed.append(f'{sym}: {type(e).__name__}: {e}'[:200])
-            done[0] += 1
-            if done[0] % 100 == 0:
-                print(f'{done[0]}/{len(todo)} {counts} failed {len(failed)} cooldowns {n429[0]} gap {sc._MIN_INTERVAL:.2f}s '
-                      f'{int(time.monotonic() - t0)}s', flush=True)
-    await asyncio.gather(*(worker() for _ in range(workers)))
-    print(f'done {len(todo)}: {counts}; failed {len(failed)}; cooldowns {n429[0]}; gap {sc._MIN_INTERVAL:.2f}s')
-    for f in failed[:50]:
+    counts, t0 = {}, time.monotonic()
+    batch = list(todo)
+    for wait in (0,) + RETRY_WAITS:  # failed companies are fetched again after each pause (429 cooldowns, dropped connections)
+        if not batch:
+            break
+        if wait:
+            print(f'retrying {len(batch)} failed companies in {wait} s', flush=True)
+            await asyncio.sleep(wait)
+        failed, q, done = [], asyncio.Queue(), [0]
+        for x in batch:
+            q.put_nowait(x)
+
+        async def worker():
+            while not q.empty():
+                sym, cid = q.get_nowait()
+                try:
+                    k = await one(client, sym, cid)
+                    counts[k] = counts.get(k, 0) + 1
+                except Exception as e:  # one company's failure doesn't stop the run
+                    failed.append(((sym, cid), f'{sym}: {type(e).__name__}: {e}'[:200]))
+                done[0] += 1
+                if done[0] % 100 == 0:
+                    print(f'{done[0]}/{len(batch)} {counts} failed {len(failed)} cooldowns {n429[0]} gap {sc._MIN_INTERVAL:.2f}s '
+                          f'{int(time.monotonic() - t0)}s', flush=True)
+        await asyncio.gather(*(worker() for _ in range(workers)))
+        batch = [x for x, _ in failed]
+    print(f'done {len(todo)}: {counts}; still failed {len(failed)}; cooldowns {n429[0]}; gap {sc._MIN_INTERVAL:.2f}s')
+    for _, f in failed[:50]:
         print('  ', f)
+    if failed:
+        sys.exit(2)
+
+RETRY_WAITS = tuple(int(x) for x in os.environ.get('RETRY_WAITS', '90,300').split(','))  # env: tests only
 
 asyncio.run(main())

@@ -20,13 +20,11 @@ session = bse_tool.get_session()
 for f in files:
     p = os.path.join(d, f)
     if not os.path.exists(p) or os.path.getsize(p) < 2000:
-        for sub in ('AttachHis', 'AttachLive'):
-            try:
-                session.download('https://www.bseindia.com/xml-data/corpfiling/%s/%s' % (sub, f), p)
-            except Exception:
-                pass
-            if os.path.exists(p) and os.path.getsize(p) > 2000:
-                break
+        try:  # the tool tries AttachLive too and keeps only a real PDF
+            bse_tool.download('https://www.bseindia.com/xml-data/corpfiling/AttachHis/' + f, p, session=session)
+        except bse_tool.DownloadError as e:
+            print('=====', f, 'not downloaded:', e)
+            continue
     txt = p[:-4] + '.txt'
     if not os.path.exists(txt):
         pdf_tool = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'pdf', 'pdf_text.py')
