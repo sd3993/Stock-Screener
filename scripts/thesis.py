@@ -688,18 +688,12 @@ def cmd_check(a):
     return 0
 
 
-def doc_part(head):
-    """A mode's --help: the docstring's usage lines plus its '---- <head>' section."""
-    parts = __doc__.split('\n---- ')
-    return parts[0] + '\n---- ' + next(p for p in parts[1:] if p.startswith(head))
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest='cmd', required=True, help='the mode; <mode> --help for its own help')
-    p = sp.add_parser('register', help='register thesis markers from the agreed analysis (S12)', description=doc_part('register'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('register', help='register thesis markers from the agreed analysis (S12)', description=W.doc_part(__doc__, 'register'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('syms', nargs='*', help='symbols (default: every company in runs/companies/ with an analysis folder)')
-    p = sp.add_parser('check', help='check thesis markers (S9)', description=doc_part('check'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('check', help='check thesis markers (S9)', description=W.doc_part(__doc__, 'check'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('syms', nargs='*', help='symbols to check (give symbols, --all or --sectors)')
     p.add_argument('--all', action='store_true', help='every company with a thesis file (status reject skipped)')
     p.add_argument('--sectors', action='store_true', help="each sector's script markers (see above)")

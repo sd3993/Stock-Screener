@@ -39,7 +39,6 @@ from config import run_dir
 
 LIMIT = 200
 WAITS = (60, 180, 600)  # a failed page waits these (rate limit, dropped connection) before the script stops
-RETRIES = len(WAITS)
 SORT = 'Market Capitalization'
 ANY = '> -9999999'  # a condition every non-empty value meets: names the field so it comes back
 
@@ -64,25 +63,17 @@ def valid(path):
 
 
 async def fetch(path, args, log):
-    """A saved page, or one fetched now (ok answers only), retried after each of WAITS on failure."""
+    """A saved page, or one fetched now (ok, complete answers only); the global tool asks again after each of WAITS
+    on a failed or partial answer."""
     env = valid(path)
     if env:
         return env['data'], False
-    last = ''
-    for attempt in range(RETRIES + 1):
-        if attempt:
-            log(f'  retry {attempt}/{RETRIES} in {WAITS[attempt - 1]} s: {last}')
-            await asyncio.sleep(WAITS[attempt - 1])
-        try:
-            env, ok, status = await scr_tool.call('screen_stocks', args)
-        except Exception as e:  # dropped connection, 429 raised by the client
-            ok, status, env = False, f'{type(e).__name__}: {e}', None
-        if ok and not env.get('partial') and isinstance(env.get('data'), dict) and 'total_matches' in env['data']:
-            scr_tool.save(env, path)
-            return env['data'], True
-        last = (status if env is None else f"{status}{' (partial)' if env.get('partial') else ''}: "
-                f"{(env.get('warnings') or ['no reason given'])[-1]}")[:300]
-    raise Stop(f'{os.path.basename(path)}: screener failed {RETRIES + 1} times: {last}')
+    env, ok, status = await scr_tool.call('screen_stocks', args, waits=WAITS, retry_partial=True)
+    if ok and not env.get('partial') and isinstance(env.get('data'), dict) and 'total_matches' in env['data']:
+        scr_tool.save(env, path)
+        return env['data'], True
+    last = f"{status}{' (partial)' if env.get('partial') else ''}: {(env.get('warnings') or ['no reason given'])[-1]}"[:300]
+    raise Stop(f'{os.path.basename(path)}: screener failed {len(WAITS) + 1} times: {last}')
 
 
 def bands(cfg):

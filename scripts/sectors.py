@@ -159,8 +159,7 @@ def r2(x, n=2):
     return None if x is None else round(x, n)
 
 
-def run_quarter(run):
-    return re.sub(r'_full$', '', os.path.basename(os.path.normpath(run)))
+run_quarter = W.run_quarter  # thesis.py reads it as SC.run_quarter
 
 
 def holdings(run):
@@ -1200,38 +1199,32 @@ def cmd_score(a):
     return 0
 
 
-def doc_part(head):
-    """A mode's --help: the docstring's usage lines plus its '---- <head>' section."""
-    parts = __doc__.split('\n---- ')
-    return parts[0] + '\n---- ' + next(p for p in parts[1:] if p.startswith(head))
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest='cmd', required=True, help='the mode; <mode> --help for its own help')
-    p = sp.add_parser('syms', help='symbols to fetch for S4 (S4)', description=doc_part('S4'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('syms', help='symbols to fetch for S4 (S4)', description=W.doc_part(__doc__, 'S4'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--out', required=True, help='the symbol list file (required)')
     p.add_argument('--stage-only', action='store_true', help='recheck: members of the sectors with a stale overview.json')
     p.add_argument('--sectors', help='with --stage-only: the sectors file (default: <run>/sectors.json)')
     p.add_argument('--history', metavar='FILE', help='also write companies without history.json as a CSV (for mb_history.py --csv)')
-    sp.add_parser('clusters', help='<run>/sector_clusters.csv (S4)', description=doc_part('S4'), formatter_class=argparse.RawDescriptionHelpFormatter)
-    p = sp.add_parser('stage', help='<run>/sector_stage.csv (S4)', description=doc_part('S4'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.add_parser('clusters', help='<run>/sector_clusters.csv (S4)', description=W.doc_part(__doc__, 'S4'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('stage', help='<run>/sector_stage.csv (S4)', description=W.doc_part(__doc__, 'S4'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--sectors', help='sectors file: also rows per sector of it')
     p.add_argument('--stage-only', action='store_true', help='recheck: only the sectors (needs --sectors)')
-    p = sp.add_parser('order', help='sector and focus value of each company, gate batches reordered (S5, S6R)', description=doc_part('order'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('order', help='sector and focus value of each company, gate batches reordered (S5, S6R)', description=W.doc_part(__doc__, 'order'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--from-gate', action='store_true', help="the gate file's sector wins (S6R)")
     p.add_argument('--all', action='store_true', help='no focus cut: every queued company, ordered by rank (the old order)')
     p.add_argument('--release', type=int, metavar='N', help='append the next N unreleased reserve companies (headroom highest first) to <run>/reserve_released.txt, then build the batches')
     p.add_argument('--dry-run', action='store_true', help='compute and print, write nothing')
     p.add_argument('--sectors', help='the sectors file (default: <run>/sectors.json)')
-    p = sp.add_parser('themes', help='watch.json for the material companies of upcoming themes', description=doc_part('order'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('themes', help='watch.json for the material companies of upcoming themes', description=W.doc_part(__doc__, 'order'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--dry-run', action='store_true', help='print what would be written, write nothing')
     p.add_argument('--sectors', help='the sectors file (default: <run>/sectors.json)')
-    p = sp.add_parser('who', help='what listing each symbol as a supplier would do to the queue (S5)', description=doc_part('order'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('who', help='what listing each symbol as a supplier would do to the queue (S5)', description=W.doc_part(__doc__, 'order'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('syms', nargs='+', help='NSE symbols or BSE codes')
     p.add_argument('--sectors', help='the sectors file (default: <run>/sectors.json)')
-    sp.add_parser('log', help='log changed sector calls (S5)', description=doc_part('log'), formatter_class=argparse.RawDescriptionHelpFormatter)
-    p = sp.add_parser('score', help='score logged sector calls (S5)', description=doc_part('log'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.add_parser('log', help='log changed sector calls (S5)', description=W.doc_part(__doc__, 'log'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('score', help='score logged sector calls (S5)', description=W.doc_part(__doc__, 'log'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--out', help='default: <run>/sector_calls_score.md')
     a = ap.parse_args()
     return {'syms': cmd_syms, 'clusters': cmd_clusters, 'stage': cmd_stage, 'order': cmd_order, 'themes': cmd_themes,

@@ -307,24 +307,18 @@ def cmd_pending(a):
     return 0
 
 
-def doc_part(head):
-    """A mode's --help: the docstring's usage lines plus its '---- <head>' section."""
-    parts = __doc__.split('\n---- ')
-    return parts[0] + '\n---- ' + next(p for p in parts[1:] if p.startswith(head))
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest='cmd', required=True, help='the mode; <mode> --help for its own help')
-    p = sp.add_parser('setup', help='create the run folder (S1)', description=doc_part('setup'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('setup', help='create the run folder (S1)', description=W.doc_part(__doc__, 'setup'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('quarter', help='the run quarter, YYYY-MM (the month the latest ended quarter ends)')
     p.add_argument('--mode', choices=['full', 'recheck'], help='the run mode (required unless --sheet-only)')
     p.add_argument('--suffix', default='', choices=['', '_full'], help="folder name suffix (default: none)")
     p.add_argument('--no-sheet', action='store_true', help='skip the sheet step')
     p.add_argument('--sheet-only', action='store_true', help='only the sheet step, for an existing run')
-    p = sp.add_parser('list', help='write the company list (S7)', description=doc_part('list'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('list', help='write the company list (S7)', description=W.doc_part(__doc__, 'list'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--mode', choices=['full', 'recheck'], help='default: the first line of <run>/progress.md')
-    p = sp.add_parser('pending', help='list companies not done with S12', description=doc_part('pending'), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = sp.add_parser('pending', help='list companies not done with S12', description=W.doc_part(__doc__, 'pending'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('run', nargs='?', help='run folder (default: the current run, config.py)')
     a = ap.parse_args()
     return {'setup': cmd_setup, 'list': cmd_list, 'pending': cmd_pending}[a.cmd](a)

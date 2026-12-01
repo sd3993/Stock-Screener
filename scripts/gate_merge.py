@@ -44,10 +44,6 @@ WATCH_KINDS = ('price', 'growth')
 BASIS_KINDS = ('trailing', 'adjusted_trailing', 'mid_cycle')
 
 
-def run_quarter(run):
-    return re.sub(r'_full$', '', os.path.basename(os.path.normpath(run)))
-
-
 def watch_path(sym, rq):
     return os.path.join(analysis_dir(sym, rq), 'watch.json')
 
@@ -113,7 +109,7 @@ def watch_doc(e, src, rq, gate_dir, tri, today):
 
 def merge():
     run = run_dir()
-    g, rq, today = os.path.join(run, 'gate'), run_quarter(run), dt.date.today().isoformat()
+    g, rq, today = os.path.join(run, 'gate'), W.run_quarter(run), dt.date.today().isoformat()
     latest = {}
     for fn in glob.glob(os.path.join(g, 'b[0-9]*.json')):
         m = re.match(r'b(\d+)(?:_rc(\d+))?\.json$', os.path.basename(fn))
@@ -162,7 +158,7 @@ def merge():
 
 def watch_check():
     run = run_dir()
-    rq = run_quarter(run)
+    rq = W.run_quarter(run)
     files = sorted(glob.glob(os.path.join(company_runs_dir(), '*', rq, 'watch.json')))
     rest, hits, n, gn, grest = [], [], 0, 0, []
     today = dt.date.today()

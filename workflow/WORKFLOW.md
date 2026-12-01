@@ -36,7 +36,7 @@ Every step has its own major number (S1…S14), in the order the steps run. A st
 | S11R1.n | Analysis recheck 1 | full, recheck | deep (deepest for an `unresolved` judgement call) | `s11r_analysis_recheck.md` | First independent check of an analysis |
 | S11R2.n | Analysis recheck 2 | full, recheck | deep (deepest for an `unresolved` judgement call) | `s11r_analysis_recheck.md` | Second independent check of an analysis |
 | S12.0 | Listing | full, recheck | scripts `thesis.py register`, `scr_company.py --only overview`, `sheet_write.py listing` (if the sheet can't be written: its `--dry-run` plan applied by a light-tier subagent, read back cell by cell) | `s12_listing.md` | Records agreed verdicts and thesis markers |
-| S13 | Allocation | full, recheck | deep | `s13_allocation.md` (S13) | Position decisions against the investing rules |
+| S13 | Allocation | full, recheck | deep, with script `sheet_write.py allocation --check` for the arithmetic | `s13_allocation.md` (S13) | Position decisions against the investing rules |
 | S13R | Allocation recheck | full, recheck | deep, rechecks 1 and 2 (S13R1, S13R2) | `s13r_allocation_recheck.md` | Independent checks of the allocation |
 | S14 | Sheet write | full, recheck | script `sheet_write.py allocation` (fallback as S12) | `s13_allocation.md` (S14) | Records the allocation in the sheet |
 
@@ -76,4 +76,5 @@ Every recheck step also follows `recheck.md`.
 - Run-scoped only, in `runs/<YYYY-MM>/`: the run's progress and status, screens and triage, gate decisions, that run's sector map and allocation.
 - Per company, across runs, in `runs/companies/<SYM>/`: `thesis.json` (the current thesis markers, S12), `marker_checks.csv` (S9 history), and `<YYYY-MM>/` per results quarter the analysis used (S11 and its rechecks; the newest folder is the latest analysis). A recheck run works from these and the copied sector map alone.
 - Shared across runs: `runs/verdict_history.csv` (S12), `runs/sector_calls.csv` and `runs/sector_marker_states.csv` (S5).
+- `runs/todo.md`: follow-ups to try in a later session (tool or source checks waiting on time or on a site), each saying how to do it; a run's `progress.md` points to it instead of carrying the items, and an item is deleted once done.
 - Every path above comes from `scripts/config.py`, so a layout change is one edit there.

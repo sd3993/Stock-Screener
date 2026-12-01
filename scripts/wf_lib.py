@@ -16,6 +16,31 @@ MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'No
 MON_NUM = {m: i for i, m in enumerate(calendar.month_abbr) if m}  # 'Jan' -> 1
 
 
+def run_quarter(run):
+    """The quarter a run folder names (runs/2026-09_full -> 2026-09)."""
+    return re.sub(r'_full$', '', os.path.basename(os.path.normpath(run)))
+
+
+def doc_part(doc, head):
+    """A mode's --help from a script docstring: its usage lines plus its '---- <head>' section."""
+    parts = doc.split('\n---- ')
+    return parts[0] + '\n---- ' + next(p for p in parts[1:] if p.startswith(head))
+
+
+def nse_equity_rows():
+    """Rows of NSE's newest saved mainboard and SME equity lists (data/market/EQUITY_L_<date>.csv, SME_EQUITY_L_<date>.csv),
+    keys stripped with '_' read as a space (SYMBOL, NAME OF COMPANY, ISIN NUMBER, ...); [] when none is saved."""
+    import csv
+    import glob
+    out = []
+    for pat in ('EQUITY_L_*.csv', 'SME_EQUITY_L_*.csv'):
+        files = sorted(glob.glob(os.path.join('data', 'market', pat)))
+        if files:
+            with open(files[-1], encoding='utf-8-sig') as f:
+                out += [{k.strip().replace('_', ' '): (v or '').strip() for k, v in r.items() if k} for r in csv.DictReader(f)]
+    return out
+
+
 def fail(msg, code=1):
     """Print a clear error line and exit non-zero."""
     print(f'ERROR: {msg}', file=sys.stderr, flush=True)
@@ -179,6 +204,18 @@ def _atomic(path, write):
     os.replace(tmp, path)
 
 
+def remove_tree(path):
+    """Delete a folder and what it holds, clearing the read-only attribute Google Drive sets on synced folders
+    (Windows refuses to delete a read-only folder)."""
+    import shutil
+    import stat
+
+    def writable(fn, p, _):
+        os.chmod(p, stat.S_IWRITE)
+        fn(p)
+    shutil.rmtree(path, onexc=writable)
+
+
 def write_text(path, text):
     _atomic(path, lambda fh: fh.write(text))
 
@@ -224,26 +261,34 @@ def read_json(path):
 KITE_WRAPPER = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'zerodha', 'kite_wrapper.py')
 KITE_INSTR = os.path.join('data', 'kite', 'equity_instruments.json')
 KITE_EQ_SUFFIXES = ('', '-BE', '-SM', '-ST', '-BZ')  # NSE equity series Kite marks in the tradingsymbol (EQ has none)
-KITE_RETRY_WAITS = (30, 120)
 
 
 def kite_call(*args, timeout=300):
-    """(answer, None) or (None, error text) from the read-only Kite wrapper (`--json` added); KITE_EXE runs that exe."""
+    """(answer, None) or (None, {'type', 'message'}) from the read-only Kite wrapper (`--json` added); KITE_EXE runs that
+    exe instead (tests). A call running past timeout seconds is stopped and reported as an error."""
     import subprocess
     cmd = [os.environ['KITE_EXE']] if os.environ.get('KITE_EXE') else [sys.executable, KITE_WRAPPER]
     try:
         r = subprocess.run([*cmd, '--json', *args], capture_output=True, text=True, encoding='utf-8', timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return None, f'{type(e).__name__}: {e}'[:300]
+    except OSError as e:
+        return None, {'type': 'CLI missing', 'message': f'kite CLI not found at {cmd[-1]}: {e}'[:300]}
+    except subprocess.TimeoutExpired:
+        return None, {'type': 'timeout', 'message': f'no answer in {timeout} s'}
     try:
         out = json.loads(r.stdout) if r.stdout.strip() else None
     except ValueError:
         out = None
     if isinstance(out, dict) and out.get('ok') is False:
-        return None, json.dumps(out.get('error'), ensure_ascii=False)[:300]
+        e = out.get('error')
+        return None, e if isinstance(e, dict) else {'type': 'error', 'message': str(e)[:300]}
     if r.returncode != 0:
-        return None, (r.stderr or r.stdout or f'exit {r.returncode}').strip()[-300:]
+        return None, {'type': 'error', 'message': (r.stderr or r.stdout or f'exit {r.returncode}').strip()[-300:]}
     return out, None
+
+
+def kite_err(err):
+    """One line for a kite_call error."""
+    return f"{err.get('type', 'error')}: {str(err.get('message'))[:200]}" if isinstance(err, dict) else str(err)
 
 
 def kite_instruments():
@@ -273,7 +318,7 @@ def kite_instruments():
         write_json(KITE_INSTR, m)
         return m, None
     except (OSError, ValueError, KeyError, TypeError) as e:
-        return old, f"Kite instrument list not refreshed ({err or e}); " + (f"using the copy of {old['date']}" if old else 'no saved copy')
+        return old, f"Kite instrument list not refreshed ({kite_err(err) if err else e}); " + (f"using the copy of {old['date']}" if old else 'no saved copy')
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
@@ -295,7 +340,7 @@ def kite_key(sym, inst, bse_code=None):
 
 def kite_prices(syms, bse_codes=None):
     """Kite's last traded price per company in one batch: ({sym: {'price', 'key'}}, [warnings]). A company Kite doesn't
-    list, or a failed call (asked again after 30 s and 120 s), is left out and named in the warnings."""
+    list, or a failed call (the Kite wrapper retries network errors itself), is left out and named in the warnings."""
     import time
     inst, w = kite_instruments()
     warns = [w] if w else []
@@ -310,14 +355,11 @@ def kite_prices(syms, bse_codes=None):
     got = {}
     for i in range(0, len(want), 500):
         part = want[i:i + 500]
-        for wait in (0,) + KITE_RETRY_WAITS:
-            time.sleep(wait)
-            ans, err = kite_call('market', 'ltp', *part)
-            if isinstance(ans, dict):
-                got.update(ans)
-                break
+        ans, err = kite_call('market', 'ltp', *part)
+        if isinstance(ans, dict):
+            got.update(ans)
         else:
-            warns.append(f'Kite LTP failed after {len(KITE_RETRY_WAITS)} retries ({err})')
+            warns.append(f'Kite LTP failed ({kite_err(err) if err else "unexpected answer"})')
         time.sleep(1)
     out = {}
     for s, k in keys.items():
@@ -414,9 +456,11 @@ _exch_tools = {}
 
 
 def exch_download(url, dest):
-    """A file from either exchange through its global tool: bseindia.com/bsesme.com via bse_tool.download (AttachLive
-    fallback, file checks), NSE via nse_tool's session (written to a temp name, then renamed). Raises on failure."""
-    ex = 'bse' if re.search(r'bseindia\.com|bsesme\.com', url) else 'nse'
+    """A file from either exchange through its global tool's download (bseindia.com/bsesme.com: bse_tool, with the
+    AttachLive fallback; nseindia: nse_tool; both check the file and retry, as their --help says). Raises on failure."""
+    ex = 'bse' if re.search(r'bseindia\.com|bsesme\.com', url) else 'nse' if re.search(r'nseindia\.(com|in)', url) else None
+    if not ex:
+        raise ValueError(f'not an NSE or BSE link: {url}')
     if ex not in _exch_tools:
         p = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', ex)
         if p not in sys.path:
@@ -425,15 +469,7 @@ def exch_download(url, dest):
         _exch_tools[ex] = (m, m.get_session())
     m, s = _exch_tools[ex]
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
-    if ex == 'bse':
-        m.download(url, dest, session=s)
-        return
-    try:
-        s.download(url, dest + '.part')
-        os.replace(dest + '.part', dest)
-    finally:
-        if os.path.exists(dest + '.part'):
-            os.remove(dest + '.part')
+    m.download(url, dest, session=s)
 
 
 SHP_SKIP_CTX = re.compile(r'MutualFund|Insurance|Institution|Bank|Alternative|Venture|Provident|NBFC|Depositor|Sovereign|'

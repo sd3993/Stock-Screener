@@ -9,7 +9,8 @@ Which exchange:
   - a BSE code (a company listed only on BSE): every BSE item.
   - a symbol NSE has nothing for that is missing from NSE's newest saved equity lists (data/market; a delisting, a
     symbol change, a typo) gets a line saying so and whether BSE has it (NSE answers unknown symbols with empty lists);
-    when BSE has nothing either, its folder is removed if it holds only those empty files.
+    when BSE has nothing either, its folder is removed if it holds only those empty files (a read-only attribute, which
+    Google Drive sets on synced folders, is cleared first).
 Symbols are taken in upper case, once each; a symbols file may start with a byte-order mark.
 Comparison (companies on both): the two copies are compared item by item (the global exchange module's compare: rules
   in its docstring) into data/companies/<SYM>/exch_compare.json {compared_at, flags {item: counts}, items {item:
@@ -34,6 +35,7 @@ import nse_tool, bse_tool  # noqa: E402
 from nse_tool import X  # noqa: E402  the shared module (exch_items)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import COMPANIES_DIR  # noqa: E402
+import wf_lib as W  # noqa: E402
 
 def opt(a, name, default=None):
     if name in a:
@@ -42,18 +44,6 @@ def opt(a, name, default=None):
         del a[i:i + 2]
         return v
     return default
-
-
-def nse_listed():
-    """Symbols in NSE's newest saved mainboard and SME equity lists (data/market), or an empty set when none is saved."""
-    import csv, glob
-    out = set()
-    for pat in ('EQUITY_L_*.csv', 'SME_EQUITY_L_*.csv'):
-        files = sorted(glob.glob(os.path.join('data', 'market', pat)))
-        if files:
-            with open(files[-1], encoding='utf-8-sig') as f:
-                out |= {(r.get('SYMBOL') or '').strip().upper() for r in csv.DictReader(f)}
-    return out
 
 
 def run(exchange, syms, items, o, skip, sessions):
@@ -92,7 +82,7 @@ def main():
     if not nse_only:  # a company on both exchanges: every item BSE also has, so the two copies can be compared
         merge(run('bse', nse_syms, pick(bse_tool.SHARED_ITEMS), o, skip, sessions), 'bse')
     merge(run('bse', bse_only, pick(bse_tool.SHARED_ITEMS), o, skip, sessions), 'bse')
-    listed = nse_listed()
+    listed = {r.get('SYMBOL', '').upper() for r in W.nse_equity_rows()}
     for s in nse_syms:  # NSE answers an unknown symbol with empty lists, which would read as a company with no filings
         if listed and s not in listed and not any(load_rows(s, 'nse', i) for i in X.COMMON_ITEMS):
             on_bse = any(load_rows(s, 'bse', i) for i in bse_tool.SHARED_ITEMS)
@@ -121,7 +111,6 @@ def main():
 
 def drop_empty_folder(sym):
     """Removes data/companies/<SYM>/ when it holds only this script's empty exchange files (an unknown symbol)."""
-    import shutil
     d = os.path.join(COMPANIES_DIR, sym)
     for root, dirs, files in os.walk(d):
         rel = os.path.relpath(root, d)
@@ -130,7 +119,7 @@ def drop_empty_folder(sym):
         for fn in files:
             if not fn.endswith('.json') or load_rows(sym, rel, fn[:-5]):
                 return
-    shutil.rmtree(d)
+    W.remove_tree(d)
     print(f'{sym}: removed its empty folder', flush=True)
 
 

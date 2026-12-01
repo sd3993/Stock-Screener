@@ -1,7 +1,7 @@
 """The holdings, fetched from Kite whenever they are needed (sources/kite.md); data/kite/holdings.csv is the fallback.
 --out PATH also writes the holdings (holdings.csv's format) to PATH: Kite's answer, or when Kite fails, data/kite/holdings.csv
   as the latest (prints "KITE FAILED ... using data/kite/holdings.csv fetched <time>"; none saved: "NO FALLBACK", exit 4).
-A network, timeout or Cloudflare error is asked again after 30 s and 120 s (a login error is not).
+The Kite wrapper asks again on a network, Cloudflare, 5xx or rate-limit error and renews an expired login itself.
 Every Kite attempt is logged in data/kite/fetch_log.json (time, ok, error). When the attempts since the last success are
   3 or more and span 2 hours or more, it prints a line starting "KITE ALERT" (count, first failure, last success, errors):
   tell the user, since the login or credentials may be broken.
@@ -26,14 +26,11 @@ Overrides (tests): env KITE_EXE (run that exe directly, bypassing the wrapper), 
   for Google); KITE_EXE=<the raw kite.exe> with KITE_CONFIG=<missing file> simulates a lapsed Kite login.
 Sheet login, errors and Google's quota retries: google_sheets.py.
 """
-import argparse, csv, datetime as dt, json, os, re, subprocess, sys, time
+import argparse, csv, datetime as dt, json, os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from google_sheets import SHEET, SheetError, sheet_get, sheets_call  # noqa: E402
-
-# The global read-only Kite wrapper (it adds the stored config and renews the session itself); KITE_EXE runs that exe instead.
-KITE_WRAPPER = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'zerodha', 'kite_wrapper.py')
-KITE_CMD = [os.environ['KITE_EXE']] if os.environ.get('KITE_EXE') else [sys.executable, KITE_WRAPPER]
+import wf_lib as W  # noqa: E402  kite_call: the global read-only Kite wrapper (KITE_EXE runs that exe instead)
 TAB = 'Holdings'
 FIRST, LAST = 2, 100            # rows with pre-filled formulas
 HDR, HDR_TEXT = 'M1', 'Notes · Kite fetched '      # Notes header cell carries the fetch time: "Notes · Kite fetched YYYY-MM-DD HH:MM"
@@ -41,7 +38,6 @@ OLD_STAMP = 'T1:U1'     # old home of the stamp (label, value); read as a fallba
 STAMP_RE = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}')
 OUT = os.path.join('data', 'kite')
 LATEST = os.path.join(OUT, 'holdings.csv')
-MARKET = os.path.join('data', 'market')   # NSE's equity lists (EQUITY_L_<date>.csv, SME_EQUITY_L_<date>.csv)
 FIELDS = ['sym', 'isin', 'name', 'qty', 'avg_cost', 'last_price', 'google_code', 'screener_url', 'fetched_at']
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
@@ -80,8 +76,6 @@ def last_local():
         return [], ''
 
 
-TRANSIENT = re.compile(r'cloudflare|timeout|timed out|network|connection|temporar|unavailable|5\d\d|rate', re.I)
-TRANSIENT_WAITS = (30, 120)
 FETCH_LOG = os.path.join(OUT, 'fetch_log.json')
 ALERT_TRIES, ALERT_SPAN_H = 3, 2
 
@@ -120,21 +114,6 @@ def write_rows(path, rows):
         w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction='ignore')
         w.writeheader()
         w.writerows(rows)
-
-
-def kite(*args):
-    try:
-        r = subprocess.run([*KITE_CMD, '--json', *args], capture_output=True, text=True, encoding='utf-8')
-    except OSError as e:
-        return None, {'type': 'CLI missing', 'message': f'kite CLI not found at {KITE_CMD[-1]}: {e}'}
-    try:
-        data = json.loads(r.stdout)
-    except ValueError:
-        data = None
-    if r.returncode != 0 or data is None or (isinstance(data, dict) and data.get('ok') is False):
-        err = data.get('error', {}) if isinstance(data, dict) else {'message': (r.stdout or r.stderr).strip()[:200]}
-        return None, err
-    return data, None
 
 
 def compare(local_stamp, sheet_stamp, sheet_err):
@@ -193,15 +172,9 @@ def cached_name(sym):
 def nse_listed():
     """ISIN -> (NSE symbol, name) from the newest saved NSE mainboard and SME equity lists in data/market/."""
     out = {}
-    for pat in ('EQUITY_L_', 'SME_EQUITY_L_'):
-        files = sorted(f for f in os.listdir(MARKET) if f.startswith(pat) and f.endswith('.csv'))
-        if not files:
-            continue
-        with open(os.path.join(MARKET, files[-1]), encoding='utf-8-sig') as f:
-            for r in csv.DictReader(f):
-                r = {k.strip().replace('_', ' '): (v or '').strip() for k, v in r.items() if k}
-                if r.get('ISIN NUMBER') and r.get('SYMBOL'):
-                    out.setdefault(r['ISIN NUMBER'], (r['SYMBOL'], r.get('NAME OF COMPANY', '')))
+    for r in W.nse_equity_rows():
+        if r.get('ISIN NUMBER') and r.get('SYMBOL'):
+            out.setdefault(r['ISIN NUMBER'], (r['SYMBOL'], r.get('NAME OF COMPANY', '')))
     return out
 
 
@@ -294,13 +267,7 @@ def main():
     if a.from_sheet:
         return from_sheet(a.from_sheet)
 
-    data, err = kite('portfolio', 'holdings')
-    for wait in TRANSIENT_WAITS:  # network or Cloudflare trouble: wait and ask again; a login error is never retried
-        if not (err and TRANSIENT.search(f'{err.get("type", "")} {err.get("message", "")}')):
-            break
-        print(f'Kite: {err.get("type", "error")}; asking again in {wait} s')
-        time.sleep(wait)
-        data, err = kite('portfolio', 'holdings')
+    data, err = W.kite_call('portfolio', 'holdings')  # the wrapper asks again on network trouble and renews the login
     if err or not isinstance(data, list):
         err = err or {'message': 'unexpected answer'}
         print(f'Kite not available ({err.get("type", "error")}: {err.get("message")}); nothing fetched')

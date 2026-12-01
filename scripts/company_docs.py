@@ -18,12 +18,13 @@ listed under missing with the reason and tried again on the next run.
   python scripts/company_docs.py SYM --ratings-only     only the rating rationales (S6; needs scr_company.py --only
                                                     credit_ratings first); exit 1 when any link failed
 """
-import datetime as dt, hashlib, json, os, re, subprocess, sys
+import datetime as dt, hashlib, json, os, re, subprocess, sys, time
 if __name__ == '__main__' and {'-h', '--help'} & set(sys.argv[1:]):
     print(__doc__)
     sys.exit(0)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import COMPANIES_DIR as FILINGS_DIR
+import wf_lib as W
 from wf_lib import exch, period_name, q_of, year_end
 
 def quarter_of(d):
@@ -72,50 +73,32 @@ def save_index(sym, idx):
     os.makedirs(os.path.dirname(p), exist_ok=True)
     json.dump(idx, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 
-_tools = {}
-
-
-def _tool(name):
-    """The global exchange tool module (bse_tool or nse_tool) and one session for the run."""
-    if name not in _tools:
-        sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', name.split('_')[0]))
-        m = __import__(name)
-        _tools[name] = (m, m.get_session())
-    return _tools[name]
-
-
-def _bse_get(url, dest):
-    """A BSE or BSE SME file through the BSE tool (it tries AttachLive for an AttachHis link and checks the file)."""
-    m, s = _tool('bse_tool')
-    try:
-        m.download(url, dest, session=s)
-        return True
-    except Exception:
-        return False
-
-
-def _nse_get(url, dest):
-    """An NSE file through the NSE tool's session (it reaches the archives host curl hangs on)."""
-    m, s = _tool('nse_tool')
-    try:
-        s.download(url, dest)
-        return True
-    except Exception:
-        return False
+def _curl(url, dest):
+    """A file from a site no tool covers (a company's own site), tried again after 5 and 20 s unless the site answers
+    4xx other than 429 (a missing file stays missing)."""
+    for wait in (5, 20, None):
+        r = subprocess.run(['curl.exe', '-s', '-L', '-m', '120', '-A', 'Mozilla/5.0', '-o', dest, '-w', '%{http_code}', url],
+                           capture_output=True, text=True)
+        code = r.stdout.strip()
+        if code == '200':
+            return True
+        if wait is None or (code.startswith('4') and code != '429'):
+            return False
+        time.sleep(wait)
 
 
 def download(url, dest):
-    """Free download (document links, exchange PDFs): BSE and BSE SME links through the BSE tool, NSE links through
-    the NSE tool, other sites (no tool) with curl; returns sha256 or None."""
+    """Free download (document links, exchange PDFs): NSE, BSE and BSE SME links through their tools
+    (wf_lib.exch_download, which retries), other sites (no tool) with curl (_curl); returns sha256 or None."""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    if re.search(r'bseindia\.com|bsesme\.com', url):
-        ok = _bse_get(url, dest)
-    elif 'nseindia.' in url:
-        ok = _nse_get(url, dest)
+    if re.search(r'bseindia\.com|bsesme\.com|nseindia\.', url):
+        try:
+            W.exch_download(url, dest)
+            ok = True
+        except Exception:
+            ok = False
     else:
-        r = subprocess.run(['curl.exe', '-s', '-L', '-m', '120', '-A', 'Mozilla/5.0', '-o', dest, '-w', '%{http_code}', url],
-                           capture_output=True, text=True)
-        ok = r.stdout.strip() == '200'
+        ok = _curl(url, dest)
     if not ok or not os.path.exists(dest) or os.path.getsize(dest) < 200:
         if os.path.exists(dest):
             os.remove(dest)
@@ -273,7 +256,7 @@ def fetch_ratings(sym, idx):
                              'scanned': None})
         got += 1
     if os.path.isdir(os.path.join(FILINGS_DIR, sym, 'ratings')) and not os.listdir(os.path.join(FILINGS_DIR, sym, 'ratings')):
-        os.rmdir(os.path.join(FILINGS_DIR, sym, 'ratings'))
+        W.remove_tree(os.path.join(FILINGS_DIR, sym, 'ratings'))
     return got, len(lst), failed, already
 
 

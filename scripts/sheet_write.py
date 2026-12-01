@@ -6,7 +6,7 @@ listing inputs: each company's agreed analysis (thesis.py's agreed(): the highes
   runs/companies/<SYM>/<YYYY-MM>/ folder), its scr/overview.json (name, NSE/BSE code; run scr_company.py --only overview
   first), the run quarter, runs/verdict_history.csv. Stored price (H): Kite's last traded price, one batch call for every
   company in the call (wf_lib.kite_prices: the NSE symbol with Kite's series suffix, else the BSE code; Kite's equity list
-  saved once a day in data/kite/equity_instruments.json; a failed call asked again after 30 s and 120 s); a company with
+  saved once a day in data/kite/equity_instruments.json; the Kite wrapper retries network errors); a company with
   no Kite price takes screener's current price from its overview. Each company's line names the price and its source;
   Kite's misses print as "KITE: ...". --hold SYM: an S9 "hold": only a verdict-history
   row ("markers held, results <run quarter>"), copied from the company's last row.
@@ -49,6 +49,19 @@ Safety: every written column is checked against the formula columns listed in so
   row boundaries (a row is never split). After writing, every written range is read back and compared cell
   by cell (numbers as numbers, text exactly); a difference is rewritten once, then the script fails (exit 4) naming
   the cells. Google login missing or an auth error: exit 2, nothing written after the failing call.
+allocation --check [--file F]: the allocation file's arithmetic (F, else the highest <run>/allocation/recheck<N>.json, else
+  main.json), no sheet access; run by S13 after deciding and by each S13R recheck. BREACH lines: a target weight not a
+  fraction, a target value not weight x portfolio value (the median of value/weight), a missing trim line or a target
+  above it, weights plus caps.liquid over 100%, a sector with more than 2 stocks or above its 25% line while it has a Buy
+  or Add, bent-rule names (agreed analysis has bent rules or non-negotiables Bent) over 30%, emerging companies (sector
+  marked emerging in <run>/sectors.json; participants sit in their main business's sector) over 20%, government-dependent
+  rows (each allocation row's "government": true/false, required) over 25%, a caps figure that differs from what the rows
+  add to, a holding in <run>/holdings.csv with no decision, a Trim at or below its trim line (current weight from
+  holdings.csv), a Full exit whose notes don't say urgent or not urgent. NOTE lines (allowed with a logged reason, or a
+  gap): a target above ~7%, a trim line above 15%, a sector over 2 stocks or 25% with no buy or add in it, unallocated
+  weight, a company outside sector_of.tsv or without an agreed analysis. Saves check_<file name> beside the file; exit 0
+  no breaches, 3 breaches. The allocation write (and its --dry-run) runs the same checks first and refuses (exit 3) on
+  any breach, before reading or writing the sheet.
 --dry-run: reads the sheet (no writes) and saves the exact write plan (every range and its values, the Sheets API calls they
   split into with each call's body size, plus the read-back
   expectations) to <run>/sheet_plan_<listing|allocation>_<time>.json, and prints a summary. The plan is what a light-tier
@@ -407,8 +420,161 @@ def cmd_listing(a):
     return 5 if refused else 3 if any(x.startswith('NO FREE ROW') for x in report) else 0
 
 
+CAPS = {'stock_target': 0.07, 'stock_trim': 0.15, 'sector_stocks': 2, 'sector_trim': 0.25, 'government': 0.25,
+        'bent_rule': 0.30, 'emerging': 0.20}   # /principles/investing_rules.md: position size and count; allocation and rebalancing
+TOL = 0.005
+
+
+def alloc_file(run, given=None):
+    """The allocation file to use: given, else the highest allocation/recheck<N>.json, else allocation/main.json."""
+    if given:
+        return given
+    files = sorted(((int(m.group(1)), f) for f in glob.glob(os.path.join(run, 'allocation', 'recheck*.json'))
+                    if (m := re.search(r'recheck(\d+)\.json$', f))))
+    if files:
+        return files[-1][1]
+    p = os.path.join(run, 'allocation', 'main.json')
+    return p if os.path.exists(p) else None
+
+
+def check_allocation(run, path):
+    """Arithmetic of an S13 allocation file against the caps in /principles/investing_rules.md: (breaches, notes, computed).
+    A breach is a rule the numbers break; a note is allowed only with a logged reason (a target above ~7%, a trim line
+    above 15%, a sector above 2 stocks or its 25% line with no buy or add in it) or a gap in the inputs."""
+    d = W.read_json(path)
+    alloc = [x for x in (d.get('allocation') or []) if str(x.get('action') or '').lower() != 'exit']
+    breaches, notes = [], []
+    secs = {r['sym']: r.get('sector') or '' for r in W.read_csv(os.path.join(run, 'sector_of.tsv'), '\t')} \
+        if os.path.exists(os.path.join(run, 'sector_of.tsv')) else {}
+    sj = os.path.join(run, 'sectors.json')
+    emerging_ids = {s.get('id') for s in (W.read_json(sj).get('sectors') or []) if s.get('emerging')} if os.path.exists(sj) else set()
+    import thesis as TH
+    wt = lambda x: W.fnum(x.get('target_weight')) or 0.0
+    # math: weights, values, trim lines
+    ratios = sorted(W.fnum(x.get('target_value')) / wt(x) for x in alloc if wt(x) > 0 and W.fnum(x.get('target_value')))
+    pv = ratios[len(ratios) // 2] if ratios else None
+    for x in alloc:
+        s, w, tl = x.get('sym'), wt(x), W.fnum(x.get('trim_above'))
+        if not 0 <= w <= 1:
+            breaches.append(f'{s}: target_weight {w} is not a fraction between 0 and 1')
+        if pv and W.fnum(x.get('target_value')) is not None and abs(W.fnum(x['target_value']) - w * pv) > 0.01 * max(w * pv, 1):
+            breaches.append(f"{s}: target_value {x['target_value']} is not target_weight x portfolio ({w} x {pv:,.0f} = {w * pv:,.0f})")
+        if tl is None:
+            breaches.append(f'{s}: no trim_above')
+        elif w > tl + 1e-9:
+            breaches.append(f'{s}: target_weight {w:.3f} above its trim line {tl:.3f}')
+        elif tl > CAPS['stock_trim'] + 1e-9:
+            notes.append(f'{s}: trim line {tl:.3f} above 15%: needs a logged higher target')
+        if w > CAPS['stock_target'] + 1e-9:
+            notes.append(f'{s}: target {w:.3f} above ~7%: needs a reason the analysis and evidence strongly justify')
+    total = sum(wt(x) for x in alloc) + (W.fnum((d.get('caps') or {}).get('liquid')) or 0)
+    if total > 1 + TOL:
+        breaches.append(f'target weights plus liquid add to {total:.3f}, over 100%')
+    elif total < 1 - TOL:
+        notes.append(f'target weights plus liquid add to {total:.3f}: {1 - total:.3f} unallocated')
+    # sectors
+    by_sec = {}
+    for x in alloc:
+        sec = secs.get(x.get('sym'))
+        if not sec:
+            notes.append(f"{x.get('sym')}: not in the run's sector_of.tsv: its sector caps are not checked")
+            continue
+        by_sec.setdefault(sec, []).append(x)
+    for sec, xs in by_sec.items():
+        share, buying = sum(wt(x) for x in xs), [x['sym'] for x in xs if str(x.get('action') or '').lower() in ('buy', 'add')]
+        syms = ', '.join(x['sym'] for x in xs)
+        if len(xs) > CAPS['sector_stocks']:
+            (breaches if buying else notes).append(
+                f'sector {sec}: {len(xs)} stocks ({syms})' + (f'; buy/add in it: {", ".join(buying)}' if buying
+                                                               else '; extra holdings to flag for the user, not to exit'))
+        if share > CAPS['sector_trim'] + TOL:
+            (breaches if buying else notes).append(
+                f'sector {sec}: {share:.3f} over its 25% trim line ({syms})' + (f'; buy/add in it: {", ".join(buying)}' if buying
+                                                                               else '; needs a logged reason, else trim the weakest'))
+    # groups
+    def bent(sym):
+        fn, _ = TH.agreed(sym)
+        try:
+            an = W.read_json(fn) if fn else None
+        except (OSError, ValueError):
+            an = None
+        if an is None:
+            return None
+        return bool(an.get('bent_rules')) or str(an.get('nonneg_overall') or '').lower() == 'bent'
+    groups = {'bent_rule': [], 'emerging': [], 'government': []}
+    for x in alloc:
+        s = x.get('sym')
+        b = bent(s)
+        if b is None:
+            notes.append(f'{s}: no agreed analysis: its bent-rule status is not checked')
+        elif b:
+            groups['bent_rule'].append(x)
+        if secs.get(s) in emerging_ids:
+            groups['emerging'].append(x)
+        if 'government' not in x:
+            breaches.append(f'{s}: no "government" flag (true when government-dependent: /principles/investing_rules.md)')
+        elif x['government'] is True:
+            groups['government'].append(x)
+    computed = {k: round(sum(wt(x) for x in v), 4) for k, v in groups.items()}
+    for k, v in computed.items():
+        if v > CAPS[k] + TOL:
+            breaches.append(f"{k} names add to {v:.3f}, over {CAPS[k]:.2f} ({', '.join(x['sym'] for x in groups[k])})")
+    big = max(alloc, key=wt, default=None)
+    top_sec = max(by_sec.items(), key=lambda kv: sum(wt(x) for x in kv[1]), default=(None, []))
+    computed.update({'largest_stock': round(wt(big), 4) if big else 0, 'largest_sector': {'sector': top_sec[0],
+                     'share': round(sum(wt(x) for x in top_sec[1]), 4)}, 'total_with_liquid': round(total, 4)})
+    stated = d.get('caps') or {}
+    for k in ('bent_rule', 'emerging', 'government', 'largest_stock'):
+        sv = W.fnum(stated.get(k))
+        if sv is None or abs(sv - computed[k]) > TOL:
+            breaches.append(f'caps.{k} states {stated.get(k)}, the rows add to {computed[k]}')
+    ls = stated.get('largest_sector') or {}
+    if ls.get('sector') != computed['largest_sector']['sector'] or abs((W.fnum(ls.get('share')) or 0) - computed['largest_sector']['share']) > TOL:
+        breaches.append(f"caps.largest_sector states {ls}, the rows give {computed['largest_sector']}")
+    # holdings: every holding decided; a trim only above its trim line; every full exit states its urgency
+    hp = os.path.join(run, 'holdings.csv')
+    held = {h['sym']: (W.fnum(h.get('qty')) or 0) * (W.fnum(h.get('last_price')) or 0)
+            for h in (W.read_csv(hp) if os.path.exists(hp) else []) if (W.fnum(h.get('qty')) or 0) > 0}
+    hv = sum(held.values())
+    dec = {h.get('sym'): h for h in d.get('holdings') or []}
+    trims = {x.get('sym'): x for x in d.get('allocation') or []}
+    for s in held:
+        if s not in dec:
+            breaches.append(f'{s}: held (holdings.csv) but no holdings decision')
+    for s, h in dec.items():
+        st = str(h.get('status') or '').lower()
+        if st == 'trim':
+            cur, tl = (held.get(s, 0) / hv if hv else None), W.fnum((trims.get(s) or {}).get('trim_above'))
+            if cur is not None and tl is not None and cur <= tl + 1e-9:
+                breaches.append(f'{s}: Trim at a current weight {cur:.3f}, not above its trim line {tl:.3f}')
+        if st == 'full exit' and 'urgent' not in str(h.get('notes') or '').lower():
+            breaches.append(f'{s}: Full exit whose notes do not state urgent or not urgent')
+    if not hp or not held:
+        notes.append(f'no holdings in {hp}: holdings checks skipped')
+    return breaches, notes, computed
+
+
+def cmd_allocation_check(a):
+    run = run_dir()
+    path = alloc_file(run, a.file)
+    if not path or not os.path.exists(path):
+        raise Fail(f'no allocation file ({a.file or os.path.join(run, "allocation", "recheck<N>.json or main.json")})', 1)
+    breaches, notes, computed = check_allocation(run, path)
+    out = os.path.join(os.path.dirname(path), 'check_' + os.path.basename(path))
+    W.write_json(out, {'file': path.replace('\\', '/'), 'checked_at': dt.datetime.now(IST).strftime('%Y-%m-%d %H:%M'),
+                       'breaches': breaches, 'notes': notes, 'computed': computed, 'caps': CAPS})
+    for b in breaches:
+        print('BREACH', b)
+    for n in notes:
+        print('NOTE', n)
+    print(f'{path}: {len(breaches)} breaches, {len(notes)} notes; computed {json.dumps(computed)}; saved {out}')
+    return 3 if breaches else 0
+
+
 def cmd_allocation(a):
     run = run_dir()
+    if a.check:
+        return cmd_allocation_check(a)
     fc = formula_cols()
     check_map('Holdings', ['F', 'M'] + SOLD_CLEAR, fc)
     check_map('Allocation', ALLOC_COLS, fc)
@@ -417,6 +583,10 @@ def cmd_allocation(a):
                     if (m := re.search(r'recheck(\d+)\.json$', f))))
     if not files:
         raise Fail(f'no {os.path.join(run, "allocation", "recheck<N>.json")}: the allocation rechecks come first', 1)
+    breaches, _, _ = check_allocation(run, files[-1][1])
+    if breaches:
+        raise Fail(f'REFUSED: {files[-1][1]} breaks the allocation checks (sheet_write.py allocation --check lists them): '
+                   + '; '.join(breaches[:5]), 3)
     d = W.read_json(files[-1][1])
     hold_dec, alloc = d.get('holdings') or [], d.get('allocation') or []
     if len(alloc) > HOLD_LAST - 1:
@@ -491,6 +661,8 @@ def main():
     p.add_argument('--dry-run', action='store_true', help='read the sheet, save the write plan, write nothing')
     p = sp.add_parser('allocation', help='allocation decisions into the Holdings and Allocation tabs (S14)', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--dry-run', action='store_true', help='read the sheet, save the write plan, write nothing')
+    p.add_argument('--check', action='store_true', help='check an allocation file\'s arithmetic against the caps; writes nothing to the sheet')
+    p.add_argument('--file', help='with --check: the allocation file (default: the highest recheck<N>.json, else main.json)')
     a = ap.parse_args()
     if a.cmd == 'listing' and not (a.syms or a.hold or a.watch):
         W.fail('give the companies to list, or --hold SYM... or --watch SYM...')
