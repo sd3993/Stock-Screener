@@ -76,5 +76,4 @@ Every recheck step also follows `recheck.md`.
 - Run-scoped only, in `runs/<YYYY-MM>/`: the run's progress and status, screens and triage, gate decisions, that run's sector map and allocation.
 - Per company, across runs, in `runs/companies/<SYM>/`: `thesis.json` (the current thesis markers, S12), `marker_checks.csv` (S9 history), and `<YYYY-MM>/` per results quarter the analysis used (S11 and its rechecks; the newest folder is the latest analysis). A recheck run works from these and the copied sector map alone.
 - Shared across runs: `runs/verdict_history.csv` (S12), `runs/sector_calls.csv` and `runs/sector_marker_states.csv` (S5).
-- `runs/todo.md`: follow-ups to try in a later session (tool or source checks waiting on time or on a site), each saying how to do it; a run's `progress.md` points to it instead of carrying the items, and an item is deleted once done.
 - Every path above comes from `scripts/config.py`, so a layout change is one edit there.

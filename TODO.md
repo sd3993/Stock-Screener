@@ -1,0 +1,6 @@
+# Follow-ups to try later
+
+- **Exchange item re-run, keep or drop:** after several `exch_company.py` runs, count recoveries: `Select-String -Path data/companies/*/*/*.json -Pattern 'item retry recovered'`. None: remove the item re-run from `~/.common-ai/tools/exchange/exch_items.py` `run_fetch` and its lines in the NSE and BSE tools' `--help`. Some: keep it and note what it recovered. (Added 2 Dec 2026; the user chose to keep it while measuring.)
+- **SEBI orders SEBI refuses:** `reg_orders.py fetch --source sebi` retries them every run and lists them as "refused by SEBI". Check whether they load:
+  - 105464, 101184, 97796 (Axis Capital, Axis Trustee and Embassy Office Parks orders): SEBI's firewall answers 530 "Unauthorized Request Blocked" for any address holding "role-", on every connection (user and agent, 2 Dec 2026). If they stay blocked: look for them in the noticees' filings (Embassy Office Parks REIT on the exchanges) or ask websitehelp@sebi.gov.in with the block page's case number (the user's call).
+  - 96064 (Motisons Shares): the main PDF `sebi_data/attachdocs/aug-2025/1755077204628.pdf` answers 404; only the scanned corrigendum is kept. Once the main PDF loads, the next fetch replaces it.
