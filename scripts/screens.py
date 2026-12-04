@@ -32,8 +32,8 @@ Resumable: saved pages, probes and _groups.json are reused (delete _groups.json 
 """
 import argparse, asyncio, glob, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'screener.in'))
-import scr_tool
+sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'screener_in'))
+import screener_in
 import wf_lib as W
 from config import run_dir
 
@@ -68,9 +68,9 @@ async def fetch(path, args, log):
     env = valid(path)
     if env:
         return env['data'], False
-    env, ok, status = await scr_tool.call('screen_stocks', args, waits=WAITS, retry_partial=True)
+    env, ok, status = await screener_in.call('screen_stocks', args, waits=WAITS, retry_partial=True)
     if ok and not env.get('partial') and isinstance(env.get('data'), dict) and 'total_matches' in env['data']:
-        scr_tool.save(env, path)
+        screener_in.save(env, path)
         return env['data'], True
     last = f"{status}{' (partial)' if env.get('partial') else ''}: {(env.get('warnings') or ['no reason given'])[-1]}"[:300]
     raise Stop(f'{os.path.basename(path)}: screener failed {len(WAITS) + 1} times: {last}')
@@ -125,7 +125,7 @@ async def probe(cfg, sdir, log):
             groups.append([f])
     out = {'counts': counts, 'on_column_row': on_row, 'combined_counts': combos, 'groups': groups,
            'bands': [[i, lo, hi] for i, lo, hi in bands(cfg)]}
-    scr_tool.save(out, gp)
+    screener_in.save(out, gp)
     log(f'columns ok ({len(cfg["columns"])}); query fields on the column row: {on_row}; counts {counts}; groups {groups}')
     return groups
 
@@ -215,7 +215,7 @@ async def query(qid, q, sdir, log, summary):
 
 
 async def cmd_run(a):
-    scr_tool.prepare(login=True)
+    screener_in.prepare(login=True)
     log = lambda m: print(m, flush=True)
     cfg = json.load(open(os.path.join('workflow', 'screens.json'), encoding='utf-8'))
     sdir = os.path.join(run_dir(), 'screens')
@@ -274,7 +274,7 @@ async def write_columns(client, token, cols):
 
 
 async def cmd_columns(a):
-    scr_tool.prepare(True)
+    screener_in.prepare(True)
     from screener_mcp.client import get_client
     client = await get_client()
     want = W.read_json(os.path.join('workflow', 'screens.json'))['columns']

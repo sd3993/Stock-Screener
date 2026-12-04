@@ -28,7 +28,7 @@ Which sources count and how to treat them. What each source offers, how to reach
 - **Guidance and news:** only from exchange disclosures (the news and events rule); blogs, broker notes, analyst estimates and other websites count as news sites. screener's AI and research tools (`ask_company_research`, `notebook_ai`, `get_forward_outlook`, `analyze_red_flags`, `get_moat_signals`, `get_recent_news`, `get_analyst_targets`) are pointers only: every number or claim used is read in the filed document itself.
 
 ## Calls and caching
-- **Every answer is saved:** screener answers in `data/companies/<SYM>/scr/` (market-wide ones in the run folder or `data/market/`), written by `scr_company.py` and `scr_tool.py`; exchange items in `nse/` and `bse/`, written by `exch_company.py`.
+- **Every answer is saved:** screener answers in `data/companies/<SYM>/scr/` (market-wide ones in the run folder or `data/market/`), written by `scr_company.py` and `screener_in.py`; exchange items in `nse/` and `bse/`, written by `exch_company.py`.
 - Read the cache before calling. Call again only when the data may have changed since (new results, shareholding or filings since the fetch date) or when a doubt needs a fresh copy.
 - Downloads from document links (exchange PDFs) are free. Follow the global external website access order; a browser is only for working out a new route once (then script it), never a standing step. A site that fails may only be down or unreachable for a while: retry it later before treating it as inaccessible, and date any access note.
 

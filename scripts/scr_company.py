@@ -6,7 +6,7 @@ read here: scripts/exch_company.py. If screener.in can't be reached: sources/scr
 Several companies in one run save the start-up time; --skip-saved skips a company whose --only items are all saved already
 (statements count as saved when profit_loss.json exists). A fetch may still be running after an
 agent restart: before resuming one, check that no scr_company.py python process is still running, or two copies double the request rate.
-Writes {fetched_at (IST), via: "screener-public", tool, args, warnings, data} per item, the same envelope as scr_tool.py.
+Writes {fetched_at (IST), via: "screener-public", tool, args, warnings, data} per item, the same envelope as screener_in.py.
 --only items: statements, quarterly, shareholding, peers, overview, documents, credit_ratings (default: all).
 A failed item (429 cooldown, dropped connection) is fetched again after 90 s and again after 300 s, at the end of the run;
 exits 2 only if some item still failed then ("STILL FAILED: ..." names them; the rest are saved).
@@ -17,9 +17,9 @@ if __name__ == '__main__' and {'-h', '--help'} & set(sys.argv[1:]):
     print(__doc__)
     sys.exit(0)
 os.environ.setdefault('SCREENER_MIN_INTERVAL', '1.2')  # fewer 429 cooldowns at the same throughput (throughput: sources/screener.md)
-sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'screener.in'))
-import scr_tool  # noqa: E402  the global Screener tool: its prepare() sets public mode or the stored login
-scr_tool.prepare('--login' in sys.argv)  # public mode by default (sources/screener.md)
+sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'screener_in'))
+import screener_in  # noqa: E402  the global Screener tool: its prepare() sets public mode or the stored login
+screener_in.prepare('--login' in sys.argv)  # public mode by default (sources/screener.md)
 from screener_mcp.core.company_page import fetch_company_page
 from screener_mcp.parsers.company import parse_quarterly_results
 from screener_mcp.tools import company_tools as ct

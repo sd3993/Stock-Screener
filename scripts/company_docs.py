@@ -157,7 +157,7 @@ def day(s):
     except (TypeError, ValueError):
         return parse_date(s)
 
-RATINGS_TOOL = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'stock-ratings')
+RATINGS_TOOL = os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'stock_ratings')
 MON3 = {m: i for i, m in enumerate(('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
 
 

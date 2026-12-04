@@ -14,9 +14,9 @@ if __name__ == '__main__' and {'-h', '--help'} & set(sys.argv[1:]):
     print(__doc__)
     sys.exit(0)
 os.environ.setdefault('SCREENER_MIN_INTERVAL', '1.2')
-sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'screener.in'))
-import scr_tool  # noqa: E402  the global Screener tool: its prepare() sets public mode or the stored login
-scr_tool.prepare('--login' in sys.argv)  # public mode by default (sources/screener.md)
+sys.path.insert(0, os.path.join(os.path.expanduser('~'), '.common-ai', 'tools', 'screener_in'))
+import screener_in  # noqa: E402  the global Screener tool: its prepare() sets public mode or the stored login
+screener_in.prepare('--login' in sys.argv)  # public mode by default (sources/screener.md)
 import screener_mcp.client as sc
 from screener_mcp.client import get_client
 from screener_mcp.core.company_page import fetch_company_page

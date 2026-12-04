@@ -5,7 +5,7 @@ How to reach each source, and what has already been found about each, so no sess
 ## Where each item comes from (start here)
 | Need | Source | How (no model tokens unless noted) |
 |---|---|---|
-| Whole-market fields, idea screens (S2) | screener screens (logged in) | `/workflow/s2_screens.md`; `screens.py run` (through `scr_tool.py`'s call, logged in), 200-row pages to file; `screens.py build` |
+| Whole-market fields, idea screens (S2) | screener screens (logged in) | `/workflow/s2_screens.md`; `screens.py run` (through `screener_in.py`'s call, logged in), 200-row pages to file; `screens.py build` |
 | Statements: 12 years, 13 quarters, both bases | screener public company page | `scr_company.py` → `scr/profit_loss…quarterly` |
 | Shareholding by holder category (FIIs, DIIs, public), 12 quarters | screener page | `scr_company.py` → `scr/shareholding` |
 | Exchange items: announcements with PDF links, insider trades, filed shareholding pattern per quarter (promoter %, pledge), pledge, SAST Reg 29, corporate actions, results and annual-report filing lists, RPT filings | NSE (and BSE: for BSE-only companies, and BSE's announcements and insider trades for companies on both) | `exch_company.py` → `nse/<item>.json`, `bse/<item>.json` (the global NSE/BSE tools' shared layouts); read with `wf_lib.exch` |

@@ -22,7 +22,7 @@ Single entry point for the deterministic scripts under `scripts/`: which script 
 | [`scr_company.py`](scr_company.py) | Fetching one company's screener data (public mode) | S4, S6, S8, S12 |
 | [`exch_company.py`](exch_company.py) | Fetching one company's exchange items (NSE, and BSE where it adds) through the global exchange tools | S4, S6, S8, S11 |
 | [`company_docs.py`](company_docs.py) | Downloading a company's filings listed in its saved screener answers | S8 |
-| `scr_tool.py` (global Screener tool) | Any single screener tool call saved to a file | S2 (through `screens.py`), ad hoc |
+| `screener_in.py` (global Screener tool) | Any single screener tool call saved to a file | S2 (through `screens.py`), ad hoc |
 | [`facts_check.py`](facts_check.py) | Checking a company's `facts.json` against cached figures | S10 |
 | `pdf_text.py` (global PDF tool) | Turning a PDF into text with page markers | S10, other scripts |
 | [`thesis.py`](thesis.py) | Registering a company's thesis markers and checking them | S12, S9 |
